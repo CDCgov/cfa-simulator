@@ -159,3 +159,38 @@ test("Save SVG resolves theme colors to what the page shows", async ({
   expect(xml).toMatch(/id="export-direct" fill="rgb\(0, 0, 0\)"/);
   expect(xml).not.toMatch(/(fill|stroke)="[^"]*(var|light-dark)\(/);
 });
+
+test("the tooltip follows the keyboard and reads out as the slider's value", async ({
+  page,
+}) => {
+  await page.goto(
+    "./cfasim-ui/charts/line-chart#telling-series-apart-without-color-dash-dotshape",
+  );
+  const chart = page.locator('[data-testid="line-encodings"]');
+  await expect(chart).toBeAttached();
+  await scrollIntoSettledView(chart);
+  const overlay = chart.locator('[data-testid="chart-overlay"]');
+  const tooltip = chart.locator(".chart-tooltip-content");
+
+  // Focus shows the first point; each arrow moves on by one.
+  await overlay.focus();
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(overlay).toHaveAttribute("aria-valuenow", "1");
+  await expect(overlay).toHaveAttribute("aria-valuetext", /Baseline, 6/);
+  await expect(overlay).toBeFocused();
+
+  // The tooltip sits beside the point it describes.
+  const overlayBox = (await overlay.boundingBox())!;
+  const tipBox = (await tooltip.boundingBox())!;
+  expect(tipBox.x).toBeGreaterThan(overlayBox.x);
+  expect(tipBox.x).toBeLessThan(overlayBox.x + overlayBox.width);
+
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await page.keyboard.press("End");
+  await expect(tooltip).toBeVisible();
+  await expect(overlay).toHaveAttribute("aria-valuenow", "6");
+  await page.keyboard.press("Tab");
+  await expect(tooltip).toBeHidden();
+});

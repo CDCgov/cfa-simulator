@@ -138,6 +138,14 @@ export {
   uniformPoint,
   LEGEND_DOT_MAX_RADIUS,
 } from "./chartProps.js";
+export {
+  lineDashArray,
+  dotShapePath,
+  LINE_DASH,
+  LEGEND_DASH,
+  type DashPattern,
+  type DotShape,
+} from "./lineMark.js";
 export { CATEGORICAL_COLORS } from "./palette.js";
 export {
   colorScaleDomain,

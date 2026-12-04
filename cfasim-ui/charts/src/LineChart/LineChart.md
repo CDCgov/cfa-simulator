@@ -941,6 +941,64 @@ baseline or counterfactual apart from the scenario it is compared to.
   </template>
 </ComponentDemo>
 
+### Telling series apart without color (`dash`, `dotShape`)
+
+Color alone does not separate series for every reader. `dash` gives a line
+its own SVG `stroke-dasharray` (it wins over `dashed`), and `dotShape` draws
+its dots as a `"circle"`, `"square"`, `"diamond"` or `"triangle"`. The
+legend shows both.
+
+<ComponentDemo>
+  <LineChart
+    data-testid="line-encodings"
+    :series="[
+      { legend: 'Ensemble', data: [4, 9, 16, 24, 30, 27, 19], color: '#1e4498', strokeWidth: 2, dots: true },
+      { legend: 'Baseline', data: [4, 6, 9, 13, 16, 18, 19], color: '#b45309', strokeWidth: 2, dots: true, dash: '6 3', dotShape: 'square' },
+      { legend: 'Model A', data: [4, 11, 20, 28, 31, 24, 14], color: '#047857', strokeWidth: 2, dots: true, dash: '2 3', dotShape: 'triangle' },
+      { legend: 'Model B', data: [4, 7, 12, 19, 25, 29, 26], color: '#7e22ce', strokeWidth: 2, dots: true, dash: '8 3 2 3', dotShape: 'diamond' },
+    ]"
+    :height="220"
+    tooltip-trigger="hover"
+  />
+
+<template #code>
+
+```vue
+<LineChart
+  :series="[
+    { legend: 'Ensemble', data: ensemble, color: '#1e4498', dots: true },
+    {
+      legend: 'Baseline',
+      data: baseline,
+      color: '#b45309',
+      dots: true,
+      dash: '6 3',
+      dotShape: 'square',
+    },
+    {
+      legend: 'Model A',
+      data: modelA,
+      color: '#047857',
+      dots: true,
+      dash: '2 3',
+      dotShape: 'triangle',
+    },
+    {
+      legend: 'Model B',
+      data: modelB,
+      color: '#7e22ce',
+      dots: true,
+      dash: '8 3 2 3',
+      dotShape: 'diamond',
+    },
+  ]"
+  tooltip-trigger="hover"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ### Curves
 
 `curve` sets how a series connects its points: `"linear"` (default),
@@ -1585,6 +1643,8 @@ view; `legend-click` reports a click the same way.
 Hover over the chart to see a tooltip with values at each data point. Set `tooltip-trigger="hover"` to enable the built-in tooltip with crosshair and highlight dots. Use the `#tooltip` slot for custom content. Pass `tooltip-value-format` to control how numeric values render (e.g. percentages, currency); it falls back to `y-tick-format` when omitted.
 
 On touch devices, drag **horizontally** across the chart to scrub the tooltip between points; a **vertical** swipe scrolls the page instead of getting captured by the chart.
+
+With the keyboard, the plot is one tab stop: <kbd>←</kbd>/<kbd>→</kbd> step the tooltip from one x value to the next (<kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> for ×10, <kbd>Home</kbd>/<kbd>End</kbd> for the ends), and <kbd>Esc</kbd> hides it. See [Accessibility](#accessibility).
 
 The tooltip stops at every x value of every series shown in it, so series sampled on different dates (say, weekly data over daily data) need no shared x grid. Each row shows its series' nearest point to the hovered x. The `index` passed to the slot, used for `tooltip-data` and emitted by `hover`, counts positions in the sorted union of those x values, which is the plain point index whenever the series share one x set.
 
@@ -2572,11 +2632,13 @@ interface ChartMarker {
 ```
 
 Each draggable marker is exposed as a horizontal slider (`role="slider"`):
-it's keyboard-focusable, and <kbd>←</kbd>/<kbd>→</kbd> move it one step
-(hold <kbd>Shift</kbd> for ×10). Note that when the chart has a `title` or
-`ariaLabel`, the `<svg>` defaults to `role="img"`, which hides the sliders
-from assistive tech; pass `role="figure"` if screen-reader users should
-reach them.
+it's keyboard-focusable, <kbd>←</kbd>/<kbd>→</kbd> move it one step
+(hold <kbd>Shift</kbd>, or press <kbd>Page Up</kbd>/<kbd>Page Down</kbd>,
+for ×10), and <kbd>Home</kbd>/<kbd>End</kbd> take it to the ends of its
+range (`min` / `max`, else the axis). Its value is announced through
+`valueFormat` when set, else as the x axis formats it. A chart with a
+draggable marker names its `<svg>` as a `figure` rather than an `img`, so
+assistive tech can reach the slider.
 
 ## Interaction and export
 
@@ -2705,11 +2767,23 @@ until the user clicks Download:
 
 ## Accessibility
 
-The chart's `<svg>` is exposed as a single labeled image so screen readers
-announce one accessible name instead of wandering through the individual marks.
-When the chart has a `title`, the `<svg>` gets `role="img"` and an `aria-label`
-set to the title. The menu and download controls live outside the `<svg>`, so
-they stay reachable regardless.
+A chart with nothing to operate inside it is exposed as a single labeled
+image, so screen readers announce one accessible name instead of wandering
+through the individual marks: when the chart has a `title`, the `<svg>` gets
+`role="img"` and an `aria-label` set to the title. The menu and download
+controls live outside the `<svg>`, so they stay reachable regardless.
+
+A chart with a tooltip or a draggable marker has keyboard stops inside the
+`<svg>`, which an `img` would hide, so its default role is `figure`.
+
+The tooltip is reachable from the keyboard. The plot is one tab stop,
+exposed as a slider named by `tooltip-keyboard-label` (default "Data
+points"): <kbd>←</kbd>/<kbd>→</kbd> step through the x values the tooltip
+stops at, <kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> step
+by 10, and <kbd>Home</kbd>/<kbd>End</kbd> jump to the ends. The tooltip's
+text, the default content or your `#tooltip` slot's, is the slider's value,
+so a screen reader reads each point as it is reached. <kbd>Esc</kbd> hides
+the tooltip without moving focus.
 
 Set `ariaLabel` to give screen readers a fuller summary than the visible title
 (it overrides `title` for the accessible name only):
@@ -2722,8 +2796,12 @@ Set `ariaLabel` to give screen readers a fuller summary than the visible title
 />
 ```
 
-Pass `role` to override the default `"img"` (e.g. `role="figure"`, or a role of
-your own).
+Pass `role` to override the default (e.g. `role="img"` to hide the stops
+from assistive tech, or a role of your own).
+
+Give series a `dash` or a `dotShape` as well as a color, so they can be told
+apart without it (see
+[Telling series apart without color](#telling-series-apart-without-color-dash-dotshape)).
 
 With `legend-toggle`, each toggleable legend item is a real `<button>` laid
 over the legend, outside the `<svg>`. The buttons sit in a group named "Show
@@ -2743,6 +2821,7 @@ interface Series {
   color?: string;
   strokeWidth?: number;
   dashed?: boolean;
+  dash?: string | number | readonly number[]; // stroke-dasharray; wins over dashed
   curve?: LineCurve; // "linear" | "step" | "step-before" | "step-after" | "monotone"
   opacity?: number;
   lineOpacity?: number; // overrides opacity for the line only
@@ -2754,6 +2833,7 @@ interface Series {
   outlineWidth?: number; // extra width added to strokeWidth (default: 4)
   dots?: boolean;
   dotRadius?: PerPoint<number>; // one value, or one per point
+  dotShape?: DotShape; // "circle" (default) | "square" | "diamond" | "triangle"
   colorValue?: number | ArrayLike<number>; // colored through colorScale; one number or one per point
   dotFill?: PerPoint<string>;
   dotStroke?: string;

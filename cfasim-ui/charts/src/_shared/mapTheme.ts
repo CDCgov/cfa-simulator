@@ -298,9 +298,12 @@ export function createMapThemeResolver(
   const probe = doc.createElement("div");
   probe.dataset.cfasimMapProbe = "1";
   probe.setAttribute("aria-hidden", "true");
+  // forced-color-adjust: forced colors replaces every computed `color`
+  // with a system color, which would make the transparent sentinels read
+  // as visible borders.
   probe.style.cssText =
     "position:absolute;width:0;height:0;overflow:hidden;" +
-    "visibility:hidden;pointer-events:none";
+    "visibility:hidden;pointer-events:none;forced-color-adjust:none";
   const channel = () => {
     const el = doc.createElement("span");
     // inline importance so `* { transition: none !important }` resets cannot

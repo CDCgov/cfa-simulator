@@ -724,6 +724,23 @@ describe("LineChart", () => {
       expect(lastX()).toBe(7);
       await hit.trigger("keydown", { key: "ArrowLeft" });
       expect(lastX()).toBe(6);
+      // Home and End reach the marker's own bounds, not the axis ends.
+      await hit.trigger("keydown", { key: "Home" });
+      expect(lastX()).toBe(3);
+      await hit.trigger("keydown", { key: "End" });
+      expect(lastX()).toBe(7);
+      await hit.trigger("keydown", { key: "PageDown" });
+      expect(lastX()).toBe(3);
+      expect(hit.attributes("aria-valuemin")).toBe("3");
+      expect(hit.attributes("aria-valuemax")).toBe("7");
+      await dragChart.setProps({
+        markers: [{ x: 4, valueFormat: (x: number | Date) => `day ${x}` }],
+      });
+      expect(
+        dragChart
+          .find('[data-testid="marker-hit"]')
+          .attributes("aria-valuetext"),
+      ).toBe("day 4");
       dragChart.unmount();
 
       // Snapping to series x and whole days on a date axis.
@@ -771,6 +788,66 @@ describe("LineChart", () => {
         )[0].x.toISOString(),
       ).toBe("2026-01-07T00:00:00.000Z");
       dateChart.unmount();
+    });
+
+    it("steps the tooltip from the keyboard and names interactive charts as figures", async () => {
+      const wrapper = mount(LineChart, {
+        props: {
+          ...baseProps,
+          title: "Cases",
+          series: [
+            { data: [1, 2, 3, 4], legend: "A" },
+            {
+              data: [4, 3, 2, 1],
+              legend: "B",
+              dash: "2 3",
+              dotShape: "square",
+              dots: true,
+            },
+          ],
+          tooltipTrigger: "hover",
+        },
+        attachTo: document.body,
+      });
+      // The keyboard stop would be hidden inside an img.
+      expect(wrapper.find("svg").attributes("role")).toBe("figure");
+      const overlay = findOverlay(wrapper);
+      expect(overlay.attributes("role")).toBe("slider");
+      expect(overlay.attributes("tabindex")).toBe("0");
+      expect(overlay.attributes("aria-valuemax")).toBe("3");
+
+      await overlay.trigger("keydown", { key: "ArrowRight" });
+      await nextTick();
+      expect(wrapper.emitted("hover")!.at(-1)![0]).toEqual({ index: 1 });
+      expect(overlay.attributes("aria-valuenow")).toBe("1");
+      expect(overlay.attributes("aria-valuetext")).toContain("A");
+      await overlay.trigger("keydown", { key: "End" });
+      expect(wrapper.emitted("hover")!.at(-1)![0]).toEqual({ index: 3 });
+
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await nextTick();
+      expect(wrapper.emitted("hover")!.at(-1)![0]).toBeNull();
+      // The next key carries on from where Escape left it.
+      await overlay.trigger("keydown", { key: "ArrowLeft" });
+      expect(wrapper.emitted("hover")!.at(-1)![0]).toEqual({ index: 2 });
+      await overlay.trigger("blur");
+      expect(wrapper.emitted("hover")!.at(-1)![0]).toBeNull();
+
+      // Non-color encodings reach the line, its dots and the legend.
+      const html = wrapper.html();
+      expect(html).toContain('stroke-dasharray="2 3"');
+      expect(
+        wrapper.findAll('[data-testid="legend-dot"]')[0].element.tagName,
+      ).toBe("path");
+      wrapper.unmount();
+
+      // A static chart stays a single labeled image.
+      const plain = mount(LineChart, {
+        props: { ...baseProps, title: "Cases", data: [1, 2, 3] },
+      });
+      expect(plain.find("svg").attributes("role")).toBe("img");
     });
   });
 

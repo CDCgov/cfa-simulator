@@ -63,6 +63,11 @@ import {
   type ChartTooltipValue,
   type BlendMode,
   type LineMarkStyle,
+  lineDashArray,
+  dotShapePath,
+  LINE_DASH,
+  LEGEND_DASH,
+  type DotShape,
   type LabelStyle,
   type ChartPadding,
   type BrushBox,
@@ -1353,12 +1358,16 @@ type StyledSummaryLine = {
   x?: BarChartXInput;
   color: string;
   strokeWidth: number;
-  dashed: boolean;
+  /** Resolved `stroke-dasharray`, when dashed. */
+  dash?: string;
+  /** The same pattern for the legend's short line sample. */
+  legendDash?: string;
   opacity: number;
   blendMode?: BlendMode;
   curve?: LineCurve;
   dots: boolean;
   dotRadius?: PerPoint<number>;
+  dotShape?: DotShape;
   /** Null on the bars' shared value axis. */
   extent: { min: number; max: number } | null;
   legend?: string;
@@ -1429,12 +1438,14 @@ const summaryLinesStyled = computed<StyledSummaryLine[]>(() => {
       x: line.x,
       color: line.color ?? defaultLineColor(i),
       strokeWidth: line.strokeWidth ?? 2,
-      dashed: line.dashed ?? false,
+      dash: lineDashArray(line, LINE_DASH),
+      legendDash: lineDashArray(line, LEGEND_DASH),
       opacity: line.opacity ?? 1,
       blendMode: line.blendMode,
       curve: line.curve,
       dots: line.dots ?? false,
       dotRadius: line.dotRadius,
+      dotShape: line.dotShape,
       extent: line.scale === "shared" ? null : computeLineExtent(line),
       legend: line.legend,
       showInLegend: line.showInLegend !== false,
@@ -1774,10 +1785,10 @@ interface InlineLegendItem {
   label: string;
   color: string;
   kind: "bar" | "line";
-  dashed?: boolean;
+  dash?: string;
   /** Summary lines only: false for a dots-only (zero-width) line. */
   line?: boolean;
-  dot?: { r: number; opacity: number };
+  dot?: { r: number; opacity: number; shape?: DotShape };
 }
 
 const inlineLegendItems = computed<InlineLegendItem[]>(() => {
@@ -1796,7 +1807,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
       label: line.legend,
       color: line.color,
       kind: "line",
-      dashed: line.dashed,
+      dash: line.legendDash,
       line: line.strokeWidth > 0,
       dot: line.dots
         ? {
@@ -1805,6 +1816,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
               LEGEND_DOT_MAX_RADIUS,
             ),
             opacity: line.opacity,
+            shape: line.dotShape,
           }
         : undefined,
     });
@@ -2527,10 +2539,19 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
                 :y2="item.y"
                 :stroke="item.color"
                 stroke-width="2"
-                :stroke-dasharray="item.dashed ? '4 2' : undefined"
+                :stroke-dasharray="item.dash"
+              />
+              <path
+                v-if="item.dot && item.dot.shape && item.dot.shape !== 'circle'"
+                data-testid="legend-dot"
+                :d="
+                  dotShapePath(item.dot.shape, item.x + 6, item.y, item.dot.r)
+                "
+                :fill="item.color"
+                :fill-opacity="item.dot.opacity"
               />
               <circle
-                v-if="item.dot"
+                v-else-if="item.dot"
                 data-testid="legend-dot"
                 :cx="item.x + 6"
                 :cy="item.y"
@@ -2737,22 +2758,33 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
               :stroke="line.color"
               :stroke-width="line.strokeWidth"
               :stroke-opacity="line.opacity"
-              :stroke-dasharray="line.dashed ? '6 3' : undefined"
+              :stroke-dasharray="line.dash"
               stroke-linecap="round"
               stroke-linejoin="round"
               :style="blendStyle(line.blendMode)"
             />
             <template v-if="line.dots">
-              <circle
+              <template
                 v-for="(pt, j) in line.points"
                 :key="'sld' + i + '-' + j"
-                :cx="pt.x"
-                :cy="pt.y"
-                :r="pt.r"
-                :fill="line.color"
-                :fill-opacity="line.opacity"
-                :style="blendStyle(line.blendMode)"
-              />
+              >
+                <path
+                  v-if="line.dotShape && line.dotShape !== 'circle'"
+                  :d="dotShapePath(line.dotShape, pt.x, pt.y, pt.r)"
+                  :fill="line.color"
+                  :fill-opacity="line.opacity"
+                  :style="blendStyle(line.blendMode)"
+                />
+                <circle
+                  v-else
+                  :cx="pt.x"
+                  :cy="pt.y"
+                  :r="pt.r"
+                  :fill="line.color"
+                  :fill-opacity="line.opacity"
+                  :style="blendStyle(line.blendMode)"
+                />
+              </template>
             </template>
           </g>
         </g>

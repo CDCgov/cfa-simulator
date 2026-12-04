@@ -138,6 +138,20 @@ export function useChartTooltip(opts: ChartTooltipOptions) {
   watch(hoverIndex, (index) => listenForEscape(index !== null));
   if (getCurrentScope()) onScopeDispose(() => listenForEscape(false));
 
+  /** Show the tooltip for `index` at a client point, as a keyboard step does. */
+  function showAt(index: number, clientX: number, clientY: number) {
+    if (!opts.enabled()) return;
+    hoverIndex.value = index;
+    pointer.value = { clientX, clientY };
+    opts.onHover?.({ index });
+  }
+
+  function hide() {
+    if (hoverIndex.value === null) return;
+    hoverIndex.value = null;
+    opts.onHover?.(null);
+  }
+
   function onMouseMove(event: MouseEvent) {
     if (!opts.enabled()) return;
     updateHover(event);
@@ -240,6 +254,8 @@ export function useChartTooltip(opts: ChartTooltipOptions) {
     tooltipRef,
     tooltipPos,
     handlers,
+    showAt,
+    hide,
     closedByEscape,
   };
 }
