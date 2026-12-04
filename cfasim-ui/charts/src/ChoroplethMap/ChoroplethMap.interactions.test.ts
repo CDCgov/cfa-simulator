@@ -138,6 +138,67 @@ describe("ChoroplethMap hover and tooltips", () => {
     expect(document.body.querySelector(".chart-tooltip-content")).toBeNull();
   });
 
+  it("moves through features from the keyboard, selects, and dismisses the tooltip on Escape", async () => {
+    const wrapper = mount(ChoroplethMap, {
+      attachTo: document.body,
+      props: {
+        ...baseProps,
+        data: [{ id: "01", value: "low" }],
+        tooltipTrigger: "hover",
+        featureLabel: ({ name, value }: { name: string; value?: unknown }) =>
+          value == null ? name : `${name}: level ${value}`,
+      },
+    });
+    await flushPromises();
+    const alabama = pathFor(wrapper, "01");
+    expect(alabama.attributes("aria-label")).toBe("Alabama: level low");
+
+    // One tab stop: the first feature by name.
+    const stops = wrapper
+      .findAll("path.state-path")
+      .filter((p) => p.attributes("tabindex") === "0");
+    expect(stops).toHaveLength(1);
+    expect(stops[0].attributes("data-feat-id")).toBe("01");
+
+    (alabama.element as SVGPathElement).focus();
+    await flushPromises();
+    expect(wrapper.emitted("stateHover")!.at(-1)![0]).toMatchObject({
+      id: "01",
+    });
+    const tip = document.body.querySelector(
+      ".chart-tooltip-content",
+    ) as HTMLElement;
+    expect(tip.style.visibility).toBe("visible");
+    // The highlight re-inserts the path; focus stays on it.
+    expect(document.activeElement).toBe(alabama.element);
+
+    await alabama.trigger("keydown", { key: "ArrowRight" });
+    await flushPromises();
+    const alaska = pathFor(wrapper, "02");
+    expect(document.activeElement).toBe(alaska.element);
+    expect(alaska.attributes("tabindex")).toBe("0");
+    expect(alabama.attributes("tabindex")).toBe("-1");
+    expect(tip.textContent).toContain("Alaska");
+
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(tip.style.visibility).toBe("hidden");
+
+    await alaska.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("stateClick")!.at(-1)![0]).toMatchObject({
+      id: "02",
+    });
+    expect(wrapper.emitted("update:focus")!.at(-1)![0]).toBe("02");
+
+    (alaska.element as SVGPathElement).blur();
+    await flushPromises();
+    expect(wrapper.emitted("stateHover")!.at(-1)![0]).toBeNull();
+
+    await wrapper.setProps({ keyboard: false });
+    expect(pathFor(wrapper, "02").attributes("tabindex")).toBeUndefined();
+  });
+
   it("suppresses hover tooltips through resize and dismisses on map scroll", async () => {
     vi.useFakeTimers();
     try {

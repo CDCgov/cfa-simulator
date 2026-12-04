@@ -659,6 +659,7 @@ the default text instead:
     ]"
     title="US population (2020)"
     :height="300"
+    data-testid="tooltip-map"
   >
     <template #tooltip="{ name, value }">
       <div style="font-weight:600">{{ name }}</div>
@@ -1544,6 +1545,26 @@ In SVG mode every feature path has `role="img"` and an `aria-label` of
 `"Name"` or `"Name: value"` (formatted by `tooltip-value-format`), kept in
 sync with the data, plus a native `<title>` when no interactive tooltip is
 configured. Canvas mode exposes no per-feature DOM.
+
+`feature-label` builds that name instead, for a value that does not read
+well on its own, such as a category id:
+
+```vue
+<ChoroplethMap
+  :topology="usStates"
+  :data="levels"
+  :feature-label="({ name, value }) => `${name}: ${levelNames[value]}`"
+/>
+```
+
+The features are reachable from the keyboard (SVG mode). The map is one tab
+stop: the arrow keys move through the features in name order and
+<kbd>Home</kbd>/<kbd>End</kbd> jump to the first and last, each showing its
+highlight and tooltip as a hover does and emitting `stateHover`.
+<kbd>Enter</kbd> or <kbd>Space</kbd> selects the feature as a click does
+(`stateClick`, `update:focus`), and <kbd>Esc</kbd> hides the tooltip, for a
+hover as well. Pass `:keyboard="false"` for a map with nothing to read or
+select per feature.
 
 With a `title` the root element becomes a `role="figure"` named by it, so
 the menu and controls stay reachable. `aria-label` replaces the accessible

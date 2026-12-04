@@ -947,10 +947,11 @@ counts, or a target. The axis grows to fit the line, and the line's
   </template>
 </ComponentDemo>
 
-Each line accepts `color`, `strokeWidth`, `dashed`, `opacity`,
+Each line accepts `color`, `strokeWidth`, `dashed`, `dash`, `opacity`,
 `blendMode`, `curve` (`"step-after"`, `"monotone"`, ...; see
-LineChart's [Curves](./line-chart#curves)), `dots`, and `dotRadius` for
-styling (`dotRadius` can be one radius per point), the same vocabulary as
+LineChart's [Curves](./line-chart#curves)), `dots`, `dotRadius` and
+`dotShape` for styling (`dotRadius` can be one radius per point), the same
+vocabulary as
 `LineChart` series (both extend `LineMarkStyle`). Override the line's
 extent with `valueMin` / `valueMax`. Pass `x: number[]` (in
 category-index space: `0` is the first category center, fractional

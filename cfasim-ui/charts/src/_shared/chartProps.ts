@@ -7,6 +7,7 @@
 import type { NumberFormat } from "@cfasim-ui/shared";
 import type { ChartAnnotation } from "./annotations.js";
 import type { LineCurve } from "./curve.js";
+import type { DashPattern, DotShape } from "./lineMark.js";
 import type { GridStyle } from "./grid.js";
 import type { ChartInterval, IntervalStyle } from "./intervals.js";
 import type { ChartPadding } from "./useChartPadding.js";
@@ -71,7 +72,14 @@ export type BlendMode =
 export interface LineMarkStyle {
   color?: string;
   strokeWidth?: number;
+  /** Dashed line, in the chart's default pattern. See `dash` for others. */
   dashed?: boolean;
+  /**
+   * SVG `stroke-dasharray` for the line: the raw string (`"2 6"`), one
+   * number, or a list of numbers. Wins over `dashed`. Giving each line
+   * its own pattern tells them apart without relying on color.
+   */
+  dash?: DashPattern;
   opacity?: number;
   /**
    * CSS `mix-blend-mode` applied to the line and dots. Lets overlapping
@@ -87,6 +95,12 @@ export interface LineMarkStyle {
   dots?: boolean;
   /** Radius of each dot in pixels, or one per point (see `PerPoint`). */
   dotRadius?: PerPoint<number>;
+  /**
+   * Shape of each dot: `"circle"` (default), `"square"`, `"diamond"` or
+   * `"triangle"`, each covering about the area of a circle of `dotRadius`.
+   * The legend draws the same shape.
+   */
+  dotShape?: DotShape;
   /** Label shown in the inline legend. */
   legend?: string;
   /**

@@ -178,6 +178,8 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     tooltipRef,
     tooltipPos,
     handlers: tooltipHandlers,
+    showAt: showTooltipAt,
+    hide: hideTooltip,
     closedByEscape,
   } = useChartTooltip({
     enabled: opts.hasTooltipSlot,
@@ -252,6 +254,8 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     tooltipRef,
     tooltipPos,
     tooltipHandlers,
+    showTooltipAt,
+    hideTooltip,
     menuItems,
     hasMenuItems,
     menuAnnouncement,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import {
@@ -68,6 +68,11 @@ import {
   type ChartTooltipValue,
   type BlendMode,
   type LineMarkStyle,
+  lineDashArray,
+  dotShapePath,
+  LINE_DASH,
+  LEGEND_DASH,
+  type DotShape,
   type PerPoint,
   atPoint,
   isPointFn,
@@ -423,12 +428,18 @@ export interface LineChartProps extends ChartCommonProps {
   xGrid?: boolean | GridStyle;
   /** Draw a horizontal grid line at each y tick. Same values as `xGrid`. */
   yGrid?: boolean | GridStyle;
+  /**
+   * Accessible name of the plot's keyboard stop, which steps the tooltip
+   * through the data with the arrow keys. Default: `"Data points"`.
+   */
+  tooltipKeyboardLabel?: string;
 }
 
 const props = withDefaults(defineProps<LineChartProps>(), {
   lineOpacity: 1,
   menu: true,
   tooltipClamp: "window",
+  tooltipKeyboardLabel: "Data points",
   yScaleType: "linear",
   markerLabelGap: 7,
 });
@@ -1048,6 +1059,8 @@ interface DotPoint {
   r: number;
   fill: string;
   opacity: number;
+  /** Path of a non-circular `dotShape`; a circle has none. */
+  d?: string;
 }
 
 /** Dot positions with their `PerPoint` styles resolved. */
@@ -1075,10 +1088,12 @@ function toPoints(s: ResolvedSeries, seriesIndex: number): DotPoint[] {
     const r = atPoint(s.dotRadius, i, point) ?? (s.strokeWidth ?? 1.5) + 1;
     // Cull by the whole circle: a large radius can reach into the window.
     if (zoomed && (x + r < left || x - r > right)) continue;
+    const y = yPixel(data[i]);
     pts.push({
       x,
-      y: yPixel(data[i]),
+      y,
       r,
+      d: dotShapePath(s.dotShape, x, y, r),
       fill:
         atPoint(s.dotFill, i, point) ??
         seriesPointColors.value[seriesIndex]?.[i] ??
@@ -1498,13 +1513,20 @@ interface InlineLegendItem {
   label: string;
   color: string;
   type: "series" | "area" | "section" | "scale";
-  dashed?: boolean;
+  /** Resolved `stroke-dasharray` of the legend's line sample. */
+  dash?: string;
   fillOpacity?: number;
   /** Series only: false for a dots-only series. */
   line?: boolean;
   /** Series only: colored per point, so `color` is the scale's ramp. */
   ramp?: boolean;
-  dot?: { r: number; fill: string; opacity?: number; stroke?: string };
+  dot?: {
+    r: number;
+    fill: string;
+    opacity?: number;
+    stroke?: string;
+    shape?: DotShape;
+  };
   /** Color-scale legend: title, min, ramp and max laid out in a row. */
   scale?: ColorScaleLegendLayout;
 }
@@ -1536,7 +1558,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
       color,
       ramp,
       type: "series",
-      dashed: s.dashed,
+      dash: lineDashArray(s, LEGEND_DASH),
       line: s.line !== false,
       dot: s.dots
         ? {
@@ -1548,6 +1570,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
             opacity:
               uniformPoint(s.dotOpacity) ?? s.opacity ?? props.lineOpacity,
             stroke: s.dotStroke,
+            shape: s.dotShape,
           }
         : undefined,
     });
@@ -2163,6 +2186,8 @@ const {
   tooltipRef,
   tooltipPos,
   overlayHandlers,
+  showTooltipAt,
+  hideTooltip,
   brushRect,
   menuItems,
   hasMenuItems,
@@ -2416,7 +2441,7 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
       ariaMin: Math.max(min, bounds.min) + off,
       ariaMax: Math.min(max, bounds.max) + off,
       ariaNow: xv + off,
-      ariaText: xText,
+      ariaText: m.valueFormat ? m.valueFormat(markerEmitX(xv)) : xText,
     };
     out.push(r);
     if (m.label) {
@@ -2597,6 +2622,136 @@ const hoverHandlers = {
 };
 const plotHandlers = { ...overlayHandlers, ...hoverHandlers };
 
+// ─── Keyboard access to the tooltip ─────────────────────────────────────
+//
+// The plot overlay is one tab stop, exposed as a slider over the tooltip's
+// x positions: the arrow keys step the tooltip from one to the next, and
+// its text is the slider's value, so a screen reader reads each point.
+
+/** The tooltip is following the keyboard, not the pointer. */
+const keyboardTooltip = ref(false);
+/** The grid position the keyboard last rested on. */
+const keyboardIndex = ref<number | null>(null);
+const keyboardTooltipText = ref("");
+
+/** First and last grid positions inside the visible x range. */
+const keyboardRange = computed(() => {
+  const grid = hoverGrid.value;
+  const { min, max } = xDomain.value;
+  let first = 0;
+  let last = grid.length - 1;
+  while (first < last && grid[first] < min) first++;
+  while (last > first && grid[last] > max) last--;
+  return { first, last };
+});
+
+const keyboardNow = computed(() => {
+  const { first, last } = keyboardRange.value;
+  // While the pointer has the tooltip, the next key carries on from it.
+  const index = keyboardTooltip.value
+    ? keyboardIndex.value
+    : (hoverIndex.value ?? keyboardIndex.value);
+  if (index === null) return first;
+  return Math.min(last, Math.max(first, index));
+});
+
+const keyboardValueText = computed(() => {
+  if (keyboardTooltip.value && keyboardTooltipText.value) {
+    return keyboardTooltipText.value;
+  }
+  const x = hoverGrid.value[keyboardNow.value];
+  return x === undefined ? "" : formatXValue(x, keyboardNow.value);
+});
+
+function showKeyboardTooltip(index: number) {
+  const svg = svgRef.value;
+  const x = hoverGrid.value[index];
+  if (!svg || x === undefined) return;
+  const rect = svg.getBoundingClientRect();
+  keyboardIndex.value = index;
+  keyboardTooltip.value = true;
+  showTooltipAt(
+    index,
+    rect.left + xPixel(x),
+    rect.top + padding.value.top + innerH.value / 2,
+  );
+}
+
+function isKeyboardFocus(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+function onPlotFocus(e: FocusEvent) {
+  // A click focuses the overlay too; the pointer already has the tooltip.
+  if (isKeyboardFocus(e.target)) showKeyboardTooltip(keyboardNow.value);
+}
+
+function onPlotBlur() {
+  if (keyboardTooltip.value) hideTooltip();
+  keyboardTooltip.value = false;
+}
+
+function onPlotKeydown(e: KeyboardEvent) {
+  const { first, last } = keyboardRange.value;
+  if (last < first) return;
+  const current = keyboardNow.value;
+  const paging = e.key === "PageUp" || e.key === "PageDown";
+  const steps = e.shiftKey || paging ? KEYBOARD_PAGE_STEPS : 1;
+  let next: number;
+  if (e.key === "Home") next = first;
+  else if (e.key === "End") next = last;
+  else if (
+    e.key === "ArrowRight" ||
+    e.key === "ArrowUp" ||
+    e.key === "PageUp"
+  ) {
+    next = current + steps;
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowDown" || paging) {
+    next = current - steps;
+  } else return;
+  e.preventDefault();
+  showKeyboardTooltip(Math.min(last, Math.max(first, next)));
+}
+
+// The pointer taking over, or Escape, ends keyboard mode.
+watch(hoverIndex, (index) => {
+  if (index === null || index !== keyboardIndex.value) {
+    keyboardTooltip.value = false;
+  }
+});
+
+// The slider's value text is the tooltip as rendered, so it covers a
+// custom tooltip slot as well as the default content.
+watch(
+  [keyboardTooltip, hoverIndex, tooltipPos],
+  () => {
+    const el = tooltipRef.value;
+    if (!keyboardTooltip.value || !el) return;
+    keyboardTooltipText.value = (el.innerText ?? el.textContent ?? "")
+      .replace(/\s*\n\s*/g, ", ")
+      .replace(/\s+/g, " ")
+      .trim();
+  },
+  { flush: "post" },
+);
+
+/** Keyboard stops inside the `<svg>`, which an `img` role would hide. */
+const hasKeyboardStops = computed(
+  () =>
+    hasTooltipSlot.value ||
+    (props.markers ?? []).some((m) => m.draggable !== false),
+);
+const svgRole = computed(() =>
+  props.role === undefined && hasKeyboardStops.value && chartRole.value
+    ? "figure"
+    : chartRole.value,
+);
+
 function onMarkerPointerDown(index: number, e: PointerEvent) {
   if (e.pointerType === "mouse" && e.button !== 0) return;
   const m = (props.markers ?? [])[index];
@@ -2649,28 +2804,41 @@ function onMarkerPointerDown(index: number, e: PointerEvent) {
   markerDragState.value = { index, x: start };
 }
 
+/** Steps an arrow key moves with Shift held, and Page Up / Page Down move. */
+const KEYBOARD_PAGE_STEPS = 10;
+
 function onMarkerKeydown(index: number, e: KeyboardEvent) {
-  const dir =
-    e.key === "ArrowRight" || e.key === "ArrowUp"
-      ? 1
-      : e.key === "ArrowLeft" || e.key === "ArrowDown"
-        ? -1
-        : 0;
-  if (dir === 0) return;
   const m = (props.markers ?? [])[index];
   if (!m || m.draggable === false) return;
-  e.preventDefault();
-  const steps = e.shiftKey ? 10 : 1;
   let xv: number;
-  if (m.snap) {
-    xv = clampMarkerX(toInternalX(m.x), m);
-    for (let i = 0; i < steps; i++) xv = snapMarkerX(m, xv, dir);
+  if (e.key === "Home" || e.key === "End") {
+    // The end of the marker's range, on its snap grid.
+    const domain = xDomain.value;
+    xv = snapMarkerX(
+      m,
+      clampMarkerX(e.key === "Home" ? domain.min : domain.max, m),
+    );
   } else {
-    const { min, max } = xDomain.value;
-    const base =
-      !xIsDate.value && !hasExplicitX.value ? 1 : (max - min) / 100 || 1;
-    xv = clampMarkerX(toInternalX(m.x) + dir * base * steps, m);
+    const paging = e.key === "PageUp" || e.key === "PageDown";
+    const dir =
+      e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "PageUp"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowDown" || paging
+          ? -1
+          : 0;
+    if (dir === 0) return;
+    const steps = e.shiftKey || paging ? KEYBOARD_PAGE_STEPS : 1;
+    if (m.snap) {
+      xv = clampMarkerX(toInternalX(m.x), m);
+      for (let i = 0; i < steps; i++) xv = snapMarkerX(m, xv, dir);
+    } else {
+      const { min, max } = xDomain.value;
+      const base =
+        !xIsDate.value && !hasExplicitX.value ? 1 : (max - min) / 100 || 1;
+      xv = clampMarkerX(toInternalX(m.x) + dir * base * steps, m);
+    }
   }
+  e.preventDefault();
   emitMarkerUpdate(index, xv, true);
 }
 </script>
@@ -2710,7 +2878,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         ref="svgRef"
         :width="width"
         :height="totalHeight"
-        :role="chartRole || undefined"
+        :role="svgRole || undefined"
         :aria-label="chartAriaLabel || undefined"
       >
         <ChartPlotClip
@@ -2783,10 +2951,20 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
                 :y2="item.y"
                 :stroke="item.color"
                 stroke-width="2"
-                :stroke-dasharray="item.dashed ? '4 2' : undefined"
+                :stroke-dasharray="item.dash"
+              />
+              <path
+                v-if="item.dot && item.dot.shape && item.dot.shape !== 'circle'"
+                data-testid="legend-dot"
+                :d="
+                  dotShapePath(item.dot.shape, item.x + 6, item.y, item.dot.r)
+                "
+                :fill="item.dot.fill"
+                :fill-opacity="item.dot.opacity"
+                :stroke="item.dot.stroke"
               />
               <circle
-                v-if="item.dot"
+                v-else-if="item.dot"
                 data-testid="legend-dot"
                 :cx="item.x + 6"
                 :cy="item.y"
@@ -2971,21 +3149,30 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
               "
               :stroke-width="s.strokeWidth ?? 1.5"
               :stroke-opacity="s.lineOpacity ?? s.opacity ?? lineOpacity"
-              :stroke-dasharray="s.dashed ? '6 3' : undefined"
+              :stroke-dasharray="lineDashArray(s, LINE_DASH)"
               :style="blendStyle(s.blendMode)"
             />
             <template v-if="s.dots">
-              <circle
-                v-for="(pt, j) in points"
-                :key="j"
-                :cx="pt.x"
-                :cy="pt.y"
-                :r="pt.r"
-                :fill="pt.fill"
-                :fill-opacity="pt.opacity"
-                :stroke="s.dotStroke ?? 'none'"
-                :style="blendStyle(s.blendMode)"
-              />
+              <template v-for="(pt, j) in points" :key="j">
+                <path
+                  v-if="pt.d"
+                  :d="pt.d"
+                  :fill="pt.fill"
+                  :fill-opacity="pt.opacity"
+                  :stroke="s.dotStroke ?? 'none'"
+                  :style="blendStyle(s.blendMode)"
+                />
+                <circle
+                  v-else
+                  :cx="pt.x"
+                  :cy="pt.y"
+                  :r="pt.r"
+                  :fill="pt.fill"
+                  :fill-opacity="pt.opacity"
+                  :stroke="s.dotStroke ?? 'none'"
+                  :style="blendStyle(s.blendMode)"
+                />
+              </template>
             </template>
           </g>
           <!-- standalone intervals (above series, e.g. calibration targets) -->
@@ -3095,14 +3282,31 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         <rect
           v-if="hasTooltipSlot || zoom"
           data-testid="chart-overlay"
-          class="line-chart-hover-surface"
+          class="line-chart-hover-surface line-chart-plot-overlay"
           :x="padding.left"
           :y="padding.top"
           :width="innerW"
           :height="innerH"
           fill="transparent"
           style="cursor: crosshair; touch-action: pan-y"
+          v-bind="
+            hasTooltipSlot && hoverGrid.length > 0
+              ? {
+                  tabindex: 0,
+                  role: 'slider',
+                  'aria-orientation': 'horizontal',
+                  'aria-label': tooltipKeyboardLabel,
+                  'aria-valuemin': keyboardRange.first,
+                  'aria-valuemax': keyboardRange.last,
+                  'aria-valuenow': keyboardNow,
+                  'aria-valuetext': keyboardValueText,
+                }
+              : {}
+          "
           v-on="plotHandlers"
+          @focus="onPlotFocus"
+          @blur="onPlotBlur"
+          @keydown="onPlotKeydown"
         />
         <!-- annotations (top layer) -->
         <ChartAnnotations
@@ -3335,8 +3539,14 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
   .line-chart-marker-pill {
   filter: brightness(0.85);
 }
-.line-chart-marker-hit {
+.line-chart-marker-hit,
+.line-chart-plot-overlay {
   outline: none;
+}
+
+.line-chart-plot-overlay:focus-visible {
+  outline: 2px solid var(--color-primary, #0057b7);
+  outline-offset: -2px;
 }
 
 .line-chart-marker-hit:focus-visible {

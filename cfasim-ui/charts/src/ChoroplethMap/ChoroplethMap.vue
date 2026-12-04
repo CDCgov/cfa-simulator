@@ -543,6 +543,26 @@ const props = withDefaults(
      * always show.
      */
     countyBordersMinZoom?: number;
+    /**
+     * Keyboard access to the features (svg renderer only). The map is one
+     * tab stop: the arrow keys move through the features in name order,
+     * Home and End jump to the first and last, each showing its tooltip
+     * as a hover would; Enter or Space selects the feature as a click
+     * does; Escape hides the tooltip. Default `true`.
+     */
+    keyboard?: boolean;
+    /**
+     * Builds a feature's accessible name (its `aria-label`, and the SVG
+     * `<title>` when no interactive tooltip is set). Default: the name,
+     * or `"Name: value"` with the value formatted as in the tooltip. Use
+     * it to spell out what a category id or a bare number means. Read
+     * when the paths are built and when `data` changes.
+     */
+    featureLabel?: (data: {
+      id: string;
+      name: string;
+      value?: number | string;
+    }) => string;
   }>(),
   {
     geoType: "states",
@@ -563,6 +583,7 @@ const props = withDefaults(
     // cast to false by Vue, hiding the states-map default.
     enlargeDc: null,
     countyBordersMinZoom: 1,
+    keyboard: true,
   },
 );
 
@@ -886,6 +907,7 @@ function setupInteraction() {
   svg.addEventListener("touchend", onTouchEnd);
   svg.addEventListener("touchcancel", onTouchCancel, { passive: true });
   setupPointerInteraction();
+  setupKeyboardInteraction();
 }
 
 // Mouse delegation is the backend-dependent half (per-feature elements in
@@ -937,6 +959,7 @@ function teardownInteraction() {
     svg.removeEventListener("touchcancel", onTouchCancel);
   }
   teardownPointerInteraction();
+  teardownKeyboardInteraction();
 }
 
 // Scroll / resize don't reliably emit mouseout on the underlying path even
@@ -949,6 +972,16 @@ function dismissOnViewportChange(e: Event) {
   const container = containerRef.value;
   if (target instanceof Node && container && !target.contains(container)) {
     return;
+  }
+  // Focusing a feature can scroll it into view; its tooltip follows it
+  // there, where a pointer's would be stale.
+  if (keyboardHoverId != null && tooltipVisible) {
+    const anchor = featureClientAnchor(keyboardHoverId);
+    if (anchor) {
+      lastPointer = anchor;
+      applyTooltipPosition(anchor.x, anchor.y);
+      return;
+    }
   }
   clearHover();
 }
@@ -1023,6 +1056,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  listenForTooltipEscape(false);
   tooltipObserver?.disconnect();
   svgResizeObserver?.disconnect();
   dprQuery?.removeEventListener("change", onDprChange);
@@ -2739,9 +2773,15 @@ function formatTooltipValue(value: number | string | undefined): string {
   return String(value);
 }
 
-/** "Name" or "Name: formatted-value" — each feature's accessible name
- * (aria-label, plus the SVG <title> when no interactive tooltip is set). */
-function titleText(name: string, value: number | string | undefined): string {
+/** Each feature's accessible name (aria-label, plus the SVG <title> when
+ * no interactive tooltip is set): `featureLabel`'s, or "Name" /
+ * "Name: formatted-value". */
+function titleText(
+  id: string,
+  name: string,
+  value: number | string | undefined,
+): string {
+  if (props.featureLabel) return props.featureLabel({ id, name, value });
   return value == null ? name : `${name}: ${formatTooltipValue(value)}`;
 }
 
@@ -2827,6 +2867,32 @@ const tooltipMode = computed<"float" | "sheet">(() =>
   fullscreen.isFullscreen.value && isTouchDevice() ? "sheet" : "float",
 );
 
+// Escape dismisses the tooltip (WCAG 1.4.13) without moving the pointer or
+// focus; the next hover or focus shows it again. Captured, and recorded so
+// that press leaves an expanded map expanded (`skipEscape`).
+const tooltipEscapes = new WeakSet<Event>();
+let listeningForEscape = false;
+
+function onTooltipEscape(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !tooltipVisible) return;
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    target.closest('[role="menu"], [role="dialog"]')
+  ) {
+    return;
+  }
+  tooltipEscapes.add(event);
+  hideTooltip();
+}
+
+function listenForTooltipEscape(on: boolean) {
+  if (typeof document === "undefined" || on === listeningForEscape) return;
+  if (on) document.addEventListener("keydown", onTooltipEscape, true);
+  else document.removeEventListener("keydown", onTooltipEscape, true);
+  listeningForEscape = on;
+}
+
 function showTooltip(featId: string, clientX: number, clientY: number) {
   const data = tooltipDataById.get(featId);
   if (!data) return;
@@ -2834,6 +2900,7 @@ function showTooltip(featId: string, clientX: number, clientY: number) {
   if (!child) return;
   child.setData(data);
   tooltipVisible = true;
+  listenForTooltipEscape(true);
   if (tooltipMode.value === "sheet") {
     child.setOpen(true);
     return;
@@ -2866,6 +2933,7 @@ function moveTooltip(clientX: number, clientY: number) {
 function hideTooltip() {
   if (!tooltipVisible) return;
   tooltipVisible = false;
+  listenForTooltipEscape(false);
   lastPointer = null;
   tooltipChildRef.value?.setOpen(false);
   const el = tooltipChildRef.value?.getEl();
@@ -3340,7 +3408,10 @@ function applyHighlightStroke(pathEl: SVGPathElement, item?: FocusItem) {
   // Bring path to top so its thicker border isn't clipped by neighbors.
   // Skip for overlay paths (they live above everything and own their
   // own z-order via syncOverlayPaths).
-  pathEl.parentNode?.appendChild(pathEl);
+  const parent = pathEl.parentNode;
+  if (parent && parent.lastChild !== pathEl) {
+    moveKeepingFocus(pathEl, () => parent.appendChild(pathEl));
+  }
   pathEl.setAttribute(
     "stroke-width",
     String(highlightWidthFor(item) / strokeDivisor()),
@@ -3385,7 +3456,8 @@ function restoreDefaultStroke(pathEl: SVGPathElement) {
     anchor.parentNode === pathEl.parentNode &&
     anchor.compareDocumentPosition(pathEl) & Node.DOCUMENT_POSITION_FOLLOWING
   ) {
-    anchor.parentNode.insertBefore(pathEl, anchor);
+    const parent = anchor.parentNode;
+    moveKeepingFocus(pathEl, () => parent.insertBefore(pathEl, anchor));
   }
 }
 
@@ -3442,6 +3514,163 @@ function clearHover() {
   hideTooltip();
 }
 
+// ─── Keyboard access (svg renderer) ──────────────────────────────────────
+//
+// A roving tabindex makes the whole map one tab stop: the feature that last
+// had focus (else the focused one, else the first by name) is the stop, and
+// the arrow keys move focus through the features in name order. Focus shows
+// the hover highlight and tooltip; Enter and Space select as a click does.
+// Canvas mode has no per-feature elements, so it has no keyboard stops.
+
+/** Feature ids in keyboard order: by name. */
+let keyboardOrder: string[] = [];
+/** The feature holding the map's tab stop. */
+let rovingId: string | null = null;
+/** The feature whose hover the keyboard established, if any. */
+let keyboardHoverId: string | null = null;
+/** A highlight is re-ordering the focused path; focus events are ours. */
+let movingFocus = false;
+/** A press came last, so the next focus is probably its own. */
+let pointerFocusPending = false;
+
+function isKeyboardFocus(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+// Raising or lowering a path re-inserts it, which drops focus from it.
+function moveKeepingFocus(pathEl: SVGPathElement, move: () => void) {
+  if (typeof document === "undefined" || document.activeElement !== pathEl) {
+    move();
+    return;
+  }
+  movingFocus = true;
+  try {
+    move();
+    if (document.activeElement !== pathEl) {
+      pathEl.focus({ preventScroll: true });
+    }
+  } finally {
+    movingFocus = false;
+  }
+}
+
+function syncRovingTabindex() {
+  if (isCanvas.value) return;
+  if (!props.keyboard) {
+    for (const p of pathsByFeatureId.values()) p.removeAttribute("tabindex");
+    return;
+  }
+  if (rovingId == null || !pathsByFeatureId.has(rovingId)) {
+    let fallback: string | null = null;
+    for (const id of focusedBaseIds(normalizedFocus.value)) {
+      if (pathsByFeatureId.has(id)) {
+        fallback = id;
+        break;
+      }
+    }
+    rovingId = fallback ?? keyboardOrder[0] ?? null;
+  }
+  for (const [id, p] of pathsByFeatureId) {
+    p.setAttribute("tabindex", id === rovingId ? "0" : "-1");
+  }
+}
+
+function setRovingId(featId: string) {
+  if (featId === rovingId) return;
+  if (rovingId != null) {
+    pathsByFeatureId.get(rovingId)?.setAttribute("tabindex", "-1");
+  }
+  rovingId = featId;
+  pathsByFeatureId.get(featId)?.setAttribute("tabindex", "0");
+}
+
+function showKeyboardHover(featId: string) {
+  keyboardHoverId = featId;
+  const anchor = featureClientAnchor(featId);
+  establishHover(featId, anchor?.x ?? 0, anchor?.y ?? 0);
+}
+
+function onSvgPointerDown() {
+  pointerFocusPending = true;
+}
+
+function onFeatureFocusIn(event: FocusEvent) {
+  // A press that focused nothing leaves the flag set, so a Tab that
+  // follows it is told apart by its focus ring.
+  const fromPointer = pointerFocusPending && !isKeyboardFocus(event.target);
+  pointerFocusPending = false;
+  if (!props.keyboard || movingFocus) return;
+  const featId = eventToFeatureId(event.target);
+  if (!featId) return;
+  setRovingId(featId);
+  // A click focuses the path too; the pointer already has the hover.
+  if (!fromPointer) showKeyboardHover(featId);
+}
+
+function onFeatureFocusOut(event: FocusEvent) {
+  if (movingFocus) return;
+  const next = event.relatedTarget;
+  if (next instanceof Node && baseGroupRef.value?.contains(next)) return;
+  if (keyboardHoverId == null) return;
+  keyboardHoverId = null;
+  clearHover();
+}
+
+function onFeatureKeydown(event: KeyboardEvent) {
+  if (!props.keyboard) return;
+  const featId = eventToFeatureId(event.target);
+  if (!featId) return;
+  if (event.key === "Enter" || event.key === " ") {
+    const data = tooltipDataById.get(featId);
+    if (!data) return;
+    event.preventDefault();
+    emitSelection(data);
+    return;
+  }
+  const index = keyboardOrder.indexOf(featId);
+  const last = keyboardOrder.length - 1;
+  let next: number;
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") next = index + 1;
+  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    next = index - 1;
+  } else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = last;
+  else return;
+  event.preventDefault();
+  pointerFocusPending = false;
+  const nextId = keyboardOrder[Math.min(last, Math.max(0, next))];
+  if (nextId === featId) {
+    // At an end, or the tooltip was dismissed: show this feature's again.
+    if (!tooltipVisible) showKeyboardHover(featId);
+    return;
+  }
+  pathsByFeatureId.get(nextId)?.focus();
+}
+
+function setupKeyboardInteraction() {
+  const svg = svgRef.value;
+  const g = baseGroupRef.value;
+  if (!svg || !g) return;
+  svg.addEventListener("pointerdown", onSvgPointerDown, true);
+  g.addEventListener("focusin", onFeatureFocusIn);
+  g.addEventListener("focusout", onFeatureFocusOut);
+  g.addEventListener("keydown", onFeatureKeydown);
+}
+
+function teardownKeyboardInteraction() {
+  svgRef.value?.removeEventListener("pointerdown", onSvgPointerDown, true);
+  const g = baseGroupRef.value;
+  if (!g) return;
+  g.removeEventListener("focusin", onFeatureFocusIn);
+  g.removeEventListener("focusout", onFeatureFocusOut);
+  g.removeEventListener("keydown", onFeatureKeydown);
+}
+
 // ─── Delegated event handlers (single set of listeners on the <g>) ───────
 
 function eventToFeatureId(target: EventTarget | null): string | null {
@@ -3475,7 +3704,10 @@ function establishHover(featId: string, clientX: number, clientY: number) {
 
 function hoverFromEvent(me: MouseEvent) {
   const featId = featureIdFromEvent(me.target, me.clientX, me.clientY);
-  if (featId) establishHover(featId, me.clientX, me.clientY);
+  if (!featId) return;
+  // The pointer takes the hover over from the keyboard.
+  keyboardHoverId = null;
+  establishHover(featId, me.clientX, me.clientY);
 }
 
 // Click-select semantics shared by map features and the state-label hit
@@ -4210,8 +4442,15 @@ function rebuildPaths() {
   // applyFocus can repopulate it. Overlay path *elements* are dropped
   // from the tracking map so applyFocus rebuilds them against the new
   // base tree (their `d` attributes are derived from `pathGenerator`).
+  // A rebuild under keyboard focus hands focus to the feature's new path.
+  const active =
+    typeof document === "undefined" ? null : document.activeElement;
+  const refocusId =
+    active && baseG.contains(active) ? eventToFeatureId(active) : null;
   while (baseG.firstChild) baseG.removeChild(baseG.firstChild);
   while (overlayG.firstChild) overlayG.removeChild(overlayG.firstChild);
+  keyboardOrder = [];
+  keyboardHoverId = null;
   pathsByFeatureId.clear();
   tooltipDataById.clear();
   bordersPathEl = null;
@@ -4292,7 +4531,7 @@ function rebuildPaths() {
     const id = String(feat.id);
     const name = featureName(feat);
     const value = valueFor(id);
-    const label = titleText(name, value);
+    const label = titleText(id, name, value);
     const p = makePath(path(feat));
     p.setAttribute("class", "state-path");
     p.setAttribute("data-feat-id", id);
@@ -4333,6 +4572,20 @@ function rebuildPaths() {
     bordersPathEl = b;
   }
   baseG.appendChild(frag);
+  const names = new Intl.Collator(undefined, { numeric: true });
+  keyboardOrder = Array.from(tooltipDataById.values())
+    .sort((a, b) => names.compare(a.name, b.name))
+    .map((entry) => entry.id);
+  syncRovingTabindex();
+  if (refocusId) {
+    // Focus only: the rebuild cleared the hover, and stays quiet.
+    movingFocus = true;
+    try {
+      pathsByFeatureId.get(refocusId)?.focus({ preventScroll: true });
+    } finally {
+      movingFocus = false;
+    }
+  }
   syncCountyBordersPath();
   syncHsaBordersPath();
   syncOutlinePath();
@@ -4552,7 +4805,7 @@ function updateFills() {
     // accessible name below) reflects the new value.
     if (entry) {
       entry.value = value;
-      const label = titleText(entry.name, value);
+      const label = titleText(id, entry.name, value);
       p.setAttribute("aria-label", label);
       // First child is the <title> appended in rebuildPaths when no
       // interactive tooltip is configured.
@@ -4675,6 +4928,7 @@ const discreteLegendItems = computed(() => {
 
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
+  skipEscape: (event) => tooltipEscapes.has(event),
 });
 
 const { announcement: menuAnnouncement, copy: copyToClipboard } =
@@ -4709,6 +4963,7 @@ watch(
   () => [featuresGeo.value, pathGenerator.value, hasInteractiveTooltip.value],
   () => rebuildPaths(),
 );
+watch(() => props.keyboard, syncRovingTabindex);
 
 // Runtime `renderer` flip → redo the backend-dependent mount work against
 // the new backend. `flush: "post"` so the v-if `<canvas>` has been
@@ -5128,6 +5383,14 @@ watch(
    scoped data-v attribute — child rules for them need :deep() to match. */
 .choropleth-wrapper :deep(.state-path) {
   cursor: pointer;
+  outline: none;
+}
+
+/* Keyboard focus also takes the hover highlight; the ring tells it apart
+   from a feature highlighted by `focus`. */
+.choropleth-wrapper :deep(.state-path:focus-visible) {
+  outline: 2px solid var(--color-primary, #0057b7);
+  outline-offset: 1px;
 }
 
 /* City overlay svg: its top/left/width/height are pinned to the interaction

@@ -44,3 +44,53 @@ test("canvas renderer paints and hit-tests the custom geography", async ({
     });
   expect(painted).toBeGreaterThan(0);
 });
+
+test("features are one keyboard stop with tooltips, and Escape dismisses", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/choropleth-map#tooltips");
+  const map = await mapAt(page, "tooltip-map");
+  const tooltip = page.locator(".chart-tooltip-content", {
+    hasText: /Alabama|Alaska/,
+  });
+  await expect(map.locator('path.state-path[tabindex="0"]')).toHaveCount(1);
+
+  const alabama = map.locator('path[data-feat-id="01"]');
+  await alabama.focus();
+  await expect(alabama).toBeFocused();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText("Alabama");
+
+  // The highlight re-inserts the path; focus has to survive it.
+  await page.keyboard.press("ArrowRight");
+  const alaska = map.locator('path[data-feat-id="02"]');
+  await expect(alaska).toBeFocused();
+  await expect(tooltip).toContainText("Alaska");
+  expect(await alaska.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe(
+    "solid",
+  );
+
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await expect(alaska).toBeFocused();
+
+  // Hover tooltips answer to Escape too.
+  const texas = map.locator('path[data-feat-id="48"]');
+  const box = (await texas.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const hoverTip = page.locator(".chart-tooltip-content", { hasText: "Texas" });
+  await expect(hoverTip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hoverTip).toBeHidden();
+});
+
+test.describe("forced colors", () => {
+  test.use({ forcedColors: "active" });
+
+  test("the map still draws", async ({ page }) => {
+    await page.goto("./cfasim-ui/charts/choropleth-map#tooltips");
+    const map = await mapAt(page, "tooltip-map");
+    await expect(map.locator('path[data-feat-id="06"]')).toBeVisible();
+    await expect(map).not.toHaveClass(/is-geometry-pending/);
+  });
+});
