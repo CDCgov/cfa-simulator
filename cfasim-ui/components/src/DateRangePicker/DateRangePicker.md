@@ -41,6 +41,8 @@ const inlineStart = ref('2026-05-14')
 const inlineEnd = ref('2026-06-30')
 const toStart = ref('2026-05-14')
 const toEnd = ref('2026-06-30')
+const runStart = ref('2026-05-14')
+const runEnd = ref('2026-08-05')
 </script>
 
 <ComponentDemo>
@@ -174,6 +176,40 @@ disabled in the calendar, and typed dates outside them are flagged.
   label="Campaign"
   min="2026-05-14"
   max="2026-08-31"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+### Duration
+
+Set `duration` to `"days"` or `"weeks"` to add a field under the calendar
+for the length of the range. It counts from the start date and includes
+both ends, so 1 day is a same-day range and 1 week ends six days after the
+start. Entering a length moves the end date and leaves the start alone. With
+`"weeks"`, the field is empty when the range is not a whole number of weeks.
+`duration-label` sets the field's label (default "Days" or "Weeks").
+
+<ComponentDemo>
+  <div style="width: 320px">
+    <DateRangePicker
+      v-model:start="runStart"
+      v-model:end="runEnd"
+      label="Simulation window"
+      duration="weeks"
+    />
+    <p>Start: <code>{{ runStart }}</code>, end: <code>{{ runEnd }}</code></p>
+  </div>
+
+<template #code>
+
+```vue
+<DateRangePicker
+  v-model:start="start"
+  v-model:end="end"
+  label="Simulation window"
+  duration="weeks"
 />
 ```
 

@@ -21,6 +21,7 @@ import {
 import Icon from "../Icon/Icon.vue";
 import CalendarMonthSelects from "../_internal/CalendarMonthSelects.vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
+import Hint from "../Hint/Hint.vue";
 import { toCalendar, useCalendarView } from "../_internal/calendar";
 import { dateMessages } from "../_internal/dateMessages";
 import { useField, type FieldProps } from "../_internal/field";
@@ -28,7 +29,9 @@ import "../_internal/input.css";
 import "../_internal/datefield.css";
 import {
   DEFAULT_DATE_FORMAT,
+  addDays,
   compareDates,
+  daysBetween,
   formatDate,
   parseDate,
   type DateParts,
@@ -70,6 +73,14 @@ export interface DateRangePickerProps extends FieldProps {
   layout?: "inline" | "split";
   /** Text between the two inputs in the `"inline"` layout, like `"to"`. */
   separator?: string;
+  /**
+   * Adds a field under the calendar for the length of the range in this
+   * unit, counted from the start date with both ends included. Entering a
+   * length sets the end date.
+   */
+  duration?: "days" | "weeks";
+  /** Label for the `duration` field. Defaults to "Days" or "Weeks". */
+  durationLabel?: string;
 }
 
 const props = withDefaults(defineProps<DateRangePickerProps>(), {
@@ -219,6 +230,56 @@ function onSelect(range: DateRange | null) {
   start.value = formatDate(range.start, props.format);
   end.value = formatDate(range.end, props.format);
   open.value = false;
+}
+
+const daysPerUnit = computed(() => (props.duration === "weeks" ? 7 : 1));
+const durationName = computed(
+  () => props.durationLabel ?? (props.duration === "weeks" ? "Weeks" : "Days"),
+);
+const durationHint = computed(() =>
+  startParts.value
+    ? `${props.duration === "weeks" ? "Weeks" : "Days"} from ${display(startParts.value)}, including both ends`
+    : "Set a start date first",
+);
+
+/** Length of the range in `duration` units, or null if it isn't a whole number. */
+const durationValue = computed(() => {
+  if (!startParts.value || !endParts.value) return null;
+  const days = daysBetween(startParts.value, endParts.value) + 1;
+  if (days < 1 || days % daysPerUnit.value !== 0) return null;
+  return days / daysPerUnit.value;
+});
+const durationText = ref("");
+const durationError = ref("");
+watch(
+  durationValue,
+  (value) => {
+    durationText.value = value === null ? "" : String(value);
+    durationError.value = "";
+  },
+  { immediate: true },
+);
+
+function commitDuration(close = false) {
+  const text = String(durationText.value ?? "");
+  const count = Number(text);
+  if (!startParts.value || text.trim() === "") {
+    durationError.value = "";
+    return;
+  }
+  if (!Number.isInteger(count) || count < 1) {
+    durationError.value = `Enter a whole number of ${props.duration}, 1 or more`;
+    return;
+  }
+  const endDate = addDays(startParts.value, count * daysPerUnit.value - 1);
+  const value = formatDate(endDate, props.format);
+  // A huge count runs past the dates `format` can represent.
+  durationError.value = parseDate(value, props.format)
+    ? boundsError(endDate)
+    : `Enter fewer ${props.duration}`;
+  if (durationError.value) return;
+  end.value = value;
+  if (close) open.value = false;
 }
 
 function clear() {
@@ -379,6 +440,34 @@ function clear() {
               </RangeCalendarGridBody>
             </RangeCalendarGrid>
           </RangeCalendarRoot>
+          <div v-if="duration" class="cfasim-calendar-time">
+            <div class="cfasim-calendar-time-row">
+              <label :for="`${id}-duration`">{{ durationName }}</label>
+              <Hint :text="durationHint" />
+              <input
+                :id="`${id}-duration`"
+                type="number"
+                step="1"
+                min="1"
+                class="cfasim-input"
+                v-model="durationText"
+                :disabled="!startParts"
+                :aria-invalid="!!durationError || undefined"
+                :aria-describedby="`${id}-duration-hint ${id}-duration-error`"
+                @change="commitDuration()"
+                @keydown.enter.prevent="commitDuration(true)"
+              />
+            </div>
+            <span :id="`${id}-duration-hint`" class="visually-hidden">
+              {{ durationHint }}
+            </span>
+            <span
+              :id="`${id}-duration-error`"
+              class="cfasim-date-error"
+              aria-live="polite"
+              >{{ durationError }}</span
+            >
+          </div>
         </PopoverContent>
       </PopoverPortal>
     </PopoverRoot>

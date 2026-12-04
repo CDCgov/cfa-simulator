@@ -109,4 +109,46 @@ describe("DateRangePicker", () => {
     expect(mounted.props("start")).toBe("2026-05-03");
     expect(mounted.props("end")).toBe("2026-05-09");
   });
+
+  it("sets the end from a duration counted from the start, inclusive", async () => {
+    const mounted = mountPicker({
+      start: "2026-05-14",
+      end: "2026-05-20",
+      max: "2026-08-31",
+      duration: "weeks",
+    });
+    await mounted.find('button[aria-label="Open calendar"]').trigger("click");
+    await nextTick();
+    const field = () =>
+      document.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const enter = async (value: string) => {
+      field().value = value;
+      field().dispatchEvent(new Event("input"));
+      field().dispatchEvent(new Event("change"));
+      await nextTick();
+    };
+    expect(field().value).toBe("1");
+
+    await enter("2");
+    expect(mounted.props("end")).toBe("2026-05-27");
+    expect(mounted.props("start")).toBe("2026-05-14");
+
+    for (const rejected of ["0", "1.5", "40", "1000000000"]) {
+      await enter(rejected);
+      expect(field().getAttribute("aria-invalid")).toBe("true");
+      expect(mounted.props("end")).toBe("2026-05-27");
+    }
+
+    // A range that isn't a whole number of weeks leaves the field empty.
+    await mounted.setProps({ end: "2026-05-22" });
+    expect(field().value).toBe("");
+
+    await mounted.setProps({ duration: "days" });
+    expect(field().value).toBe("9");
+    await enter("30");
+    expect(mounted.props("end")).toBe("2026-06-12");
+
+    await mounted.setProps({ start: "" });
+    expect(field().disabled).toBe(true);
+  });
 });
