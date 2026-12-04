@@ -84,6 +84,18 @@ export default defineConfig({
       // without needing `plz build` first.
       conditions: ["@cfasim-ui/source"],
     },
+    // The dep scan only crawls the demo HTML entries, so the map's
+    // dependencies would be found on the first chart page and force a
+    // full reload under whichever e2e tests were on a page at the time.
+    optimizeDeps: {
+      include: [
+        "@cfasim-ui/charts > d3-geo",
+        "@cfasim-ui/charts > d3-selection",
+        "@cfasim-ui/charts > d3-transition",
+        "@cfasim-ui/charts > d3-zoom",
+        "@cfasim-ui/charts > topojson-client",
+      ],
+    },
     plugins: [
       // Resolve @cfasim-ui/components' `*.svg?component` icon imports from src.
       svgLoader({ svgoConfig: iconSvgoConfig }),
