@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.1] - 2026-12-05
+
+### Features
+
+- **components:** Add duration field to DateRangePicker
+- **charts:** Add keyboard access and non-color series encodings (#120)
+
 ## [0.17.0] - 2026-11-26
 
 ### Bug Fixes
