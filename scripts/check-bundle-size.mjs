@@ -80,28 +80,28 @@ const SCENARIOS = [
     name: "charts: LineChart only",
     pkg: "@cfasim-ui/charts",
     imports: ["LineChart"],
-    limit: 36 * KB,
+    limit: 37 * KB,
     lazyChunks: 0,
   },
   {
     name: "charts: BarChart only",
     pkg: "@cfasim-ui/charts",
     imports: ["BarChart"],
-    limit: 33 * KB,
+    limit: 34 * KB,
     lazyChunks: 0,
   },
   {
     name: "charts: Heatmap only",
     pkg: "@cfasim-ui/charts",
     imports: ["Heatmap"],
-    limit: 20 * KB,
+    limit: 22 * KB,
     lazyChunks: 0,
   },
   {
     name: "charts: ChoroplethMap only",
     pkg: "@cfasim-ui/charts",
     imports: ["ChoroplethMap"],
-    limit: 57 * KB,
+    limit: 58 * KB,
     lazyChunks: 0,
   },
   {
@@ -109,14 +109,14 @@ const SCENARIOS = [
     name: "charts: VegaLiteChart",
     pkg: "@cfasim-ui/charts/vega-lite",
     imports: ["VegaLiteChart"],
-    limit: 64 * KB,
+    limit: 65 * KB,
     lazyChunks: 0,
   },
   {
     name: "charts: everything",
     pkg: "@cfasim-ui/charts",
     imports: "*",
-    limit: 127 * KB,
+    limit: 128 * KB,
     lazyChunks: 0,
   },
 ];
@@ -131,7 +131,7 @@ const CSS_LIMITS = [
   {
     name: "@cfasim-ui/charts CSS",
     path: "cfasim-ui/charts/dist/index.css",
-    limit: 16 * KB,
+    limit: 17 * KB,
   },
   {
     name: "@cfasim-ui/theme (all CSS)",

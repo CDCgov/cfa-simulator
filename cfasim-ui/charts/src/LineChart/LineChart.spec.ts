@@ -33,6 +33,56 @@ test("Expand fills the viewport even under a transformed ancestor", async ({
   await expect(expanded).toHaveCount(0);
 });
 
+test("an expanded chart draws and exports at the size set in its toolbar", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/line-chart");
+  const wrapper = page.locator(".line-chart-wrapper").first();
+  const expanded = page.locator(".line-chart-wrapper.is-fullscreen");
+  const plot = expanded.locator("> svg");
+  const widthField = page.getByLabel("Width in pixels");
+  const heightField = page.getByLabel("Height in pixels");
+  const expand = async () => {
+    await wrapper.getByRole("button", { name: "Chart options" }).click();
+    await page.getByRole("menuitem", { name: "Fullscreen" }).click();
+    await expect(expanded).toBeVisible();
+  };
+
+  await expand();
+  // Taller than the viewport: the chart keeps its size and scrolls.
+  const height = page.viewportSize()!.height + 200;
+  await widthField.fill("640");
+  await widthField.press("Enter");
+  await heightField.fill(String(height));
+  await heightField.press("Enter");
+  await expect
+    .poll(async () => (await plot.boundingBox())!)
+    .toMatchObject({ width: 640, height });
+
+  await expanded.evaluate((element) => element.scrollTo(0, 150));
+  await expect(
+    expanded.getByRole("button", { name: "Collapse" }),
+  ).toBeInViewport();
+
+  await expanded.getByRole("button", { name: "Chart options" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: "Save SVG" }).click(),
+  ]);
+  let xml = "";
+  for await (const chunk of await download.createReadStream()) xml += chunk;
+  expect(xml).toMatch(new RegExp(`^<svg[^>]* width="640" height="${height}"`));
+
+  // The size is remembered for the next chart expanded.
+  await page.reload();
+  await expand();
+  await expect(widthField).toHaveValue("640");
+  await expect(plot).toHaveAttribute("height", String(height));
+
+  await page.getByRole("button", { name: "Fit window" }).click();
+  await expect(plot).not.toHaveAttribute("width", "640");
+});
+
 test("the tooltip stays up over a marker's line", async ({ page }) => {
   await page.goto("./cfasim-ui/charts/line-chart");
   const hit = page.locator('[data-testid="marker-hit"]').first();

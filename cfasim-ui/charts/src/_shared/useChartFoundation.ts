@@ -107,6 +107,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     triggerCsvDownload,
     resolvedFilename: menuFilename,
     isFullscreen,
+    exportSize,
     fullscreenStyle,
     teleportTarget,
     exitFullscreen,
@@ -131,6 +132,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
 
   /** The width the chart has to show itself in. */
   const viewportWidth = computed(() => {
+    if (exportSize.value) return exportSize.value.width;
     if (isFullscreen.value && measuredWidth.value > 0) {
       return measuredWidth.value;
     }
@@ -143,12 +145,21 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
   );
 
   const height = computed(() => {
-    if (isFullscreen.value && measuredHeight.value > 0) {
-      const extra = opts.extraBelowHeight?.() ?? 0;
-      return measuredHeight.value - extra;
+    const total = exportSize.value?.height ?? measuredHeight.value;
+    if (isFullscreen.value && total > 0) {
+      return total - (opts.extraBelowHeight?.() ?? 0);
     }
     return opts.height() ?? DEFAULT_HEIGHT;
   });
+
+  /**
+   * The box the chart is drawn in, as the expanded toolbar's size fields
+   * show it: the svg's size, apart from a `minWidth` that widens the plot.
+   */
+  const drawnSize = computed(() => ({
+    width: viewportWidth.value,
+    height: height.value + (opts.extraBelowHeight?.() ?? 0),
+  }));
 
   const {
     padding,
@@ -265,6 +276,8 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     triggerCsvDownload,
     menuFilename,
     isFullscreen,
+    isExportSized: computed(() => exportSize.value !== null),
+    drawnSize,
     fullscreenStyle,
     teleportTarget,
     exitFullscreen,

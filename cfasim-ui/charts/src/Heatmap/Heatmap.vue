@@ -2,6 +2,7 @@
 import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   formatTick,
   categoricalToCsv,
@@ -528,6 +529,8 @@ const {
   triggerCsvDownload,
   menuFilename,
   isFullscreen,
+  isExportSized,
+  drawnSize,
   fullscreenStyle,
   teleportTarget,
   exitFullscreen,
@@ -1138,7 +1141,11 @@ function toCsv(): string {
       ref="containerRef"
       v-bind="$attrs"
       class="heatmap-wrapper"
-      :class="{ 'is-fullscreen': isFullscreen, 'is-interactive': interactive }"
+      :class="{
+        'is-fullscreen': isFullscreen,
+        'is-export-sized': isExportSized,
+        'is-interactive': interactive,
+      }"
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
@@ -1147,7 +1154,11 @@ function toCsv(): string {
         :items="menuItems"
         :is-fullscreen="isFullscreen"
         @close="exitFullscreen"
-      />
+      >
+        <template #toolbar>
+          <ChartSizeControls :size="drawnSize" />
+        </template>
+      </ChartMenu>
       <div class="chart-sr-only" aria-live="polite">
         {{
           menuAnnouncement ||

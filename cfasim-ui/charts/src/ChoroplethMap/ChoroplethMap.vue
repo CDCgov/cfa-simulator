@@ -48,6 +48,7 @@ import type {
 } from "topojson-specification";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
 import {
   exportMenuItems,
@@ -843,6 +844,9 @@ const scaleK = ref(1);
 // stroke widths can stay visually constant without `vector-effect:
 // non-scaling-stroke` (see applyStrokeScale).
 const viewScale = ref(1);
+// The svg's rendered box: what an export captures, and what the expanded
+// toolbar's size fields show.
+const svgBoxSize = ref({ width: 0, height: 0 });
 // The first *zoom* is what activates the pan/zoom interaction — plain
 // clicks/taps only select. Latched true the first time the transform
 // leaves identity (double-click, double-tap/pinch zoom, +/− press, or a
@@ -1020,6 +1024,7 @@ onMounted(() => {
     svgResizeObserver = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (!rect?.width) return;
+      svgBoxSize.value = { width: rect.width, height: rect.height };
       // Replicate preserveAspectRatio="xMidYMid meet": a uniform scale to
       // fit, centered — the letterbox offsets matter in fullscreen, where
       // the svg box no longer matches the viewBox aspect ratio.
@@ -1487,6 +1492,14 @@ const zoomHintText = computed(() =>
 // layer apiece.
 const svgStyle = computed(() => {
   const style: Record<string, string> = {};
+  const exportSize = fullscreen.exportSize.value;
+  if (exportSize) {
+    // Expanded at a set size: the map's box is that size exactly, in place
+    // of the stretch-to-fill rule.
+    style.width = `${exportSize.width}px`;
+    style.height = `${exportSize.height}px`;
+    style.flex = "none";
+  }
   if (fullscreen.isFullscreen.value || touchGesturesInline.value) {
     style["touch-action"] = "none";
   } else if (props.zoom && !isScrollMode.value && isTouchDevice()) {
@@ -3991,11 +4004,14 @@ const cityLayerStyle = computed(() => {
 // top; derive the offset from the two rects (svg elements have no offsetTop).
 function pinToSvgBox(el: HTMLElement | SVGElement | null): void {
   const svgEl = svgRef.value;
-  const wrapRect = containerRef.value?.getBoundingClientRect();
-  if (!el || !svgEl || !wrapRect) return;
+  const wrapper = containerRef.value;
+  if (!el || !svgEl || !wrapper) return;
+  const wrapRect = wrapper.getBoundingClientRect();
   const svgRect = svgEl.getBoundingClientRect();
-  el.style.top = `${svgRect.top - wrapRect.top}px`;
-  el.style.left = `${svgRect.left - wrapRect.left}px`;
+  // Offsets are from the wrapper's scroll origin: expanded at a size bigger
+  // than the window, the wrapper scrolls.
+  el.style.top = `${svgRect.top - wrapRect.top + wrapper.scrollTop}px`;
+  el.style.left = `${svgRect.left - wrapRect.left + wrapper.scrollLeft}px`;
   el.style.width = `${svgRect.width}px`;
   el.style.height = `${svgRect.height}px`;
 }
@@ -4929,6 +4945,8 @@ const discreteLegendItems = computed(() => {
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
   skipEscape: (event) => tooltipEscapes.has(event),
+  // The size fields come with the menu: see ChartMenu's toolbar.
+  sizable: () => Boolean(props.menu) && menuItems.value.length > 0,
 });
 
 const { announcement: menuAnnouncement, copy: copyToClipboard } =
@@ -4937,7 +4955,10 @@ const { announcement: menuAnnouncement, copy: copyToClipboard } =
 const menuItems = computed<ChartMenuItem[]>(() => {
   const show = menuItemFilter(props.menuItems);
   const items: ChartMenuItem[] = [];
-  if (show("fullscreen")) items.push(fullscreen.menuItem.value);
+  // Expanded, the toolbar's close button is the way back.
+  if (show("fullscreen") && !fullscreen.isFullscreen.value) {
+    items.push(fullscreen.menuItem.value);
+  }
   items.push(
     ...exportMenuItems({
       filename: menuFilename(),
@@ -5139,6 +5160,17 @@ watch(
     zoomBehavior.transform(svg, zoomIdentity);
   },
 );
+
+// Expanded at a set size, a window resize re-centers the map: its box moves
+// without resizing, which the svg's ResizeObserver does not report.
+watch(
+  () => fullscreen.fullscreenStyle.value?.padding,
+  () => {
+    pinToSvgBox(canvasRef.value);
+    if (usCities.value?.length || usStateLabels.value) scheduleOverlayLayout();
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
@@ -5154,6 +5186,7 @@ watch(
         {
           pannable: isPannable,
           'is-fullscreen': fullscreen.isFullscreen.value,
+          'is-export-sized': fullscreen.exportSize.value !== null,
           'is-geometry-pending': hsaGeometryPending,
         },
       ]"
@@ -5162,14 +5195,18 @@ watch(
       :aria-label="chartAriaLabel || undefined"
       :aria-busy="hsaGeometryPending ? 'true' : undefined"
     >
-      <!-- Rendered while expanded even with `menu` off — the ✕ close
-      button it swaps to is the way back from the tap-to-expand view. -->
+      <!-- Rendered while expanded even with `menu` off, with nothing but
+      the ✕ close button: the way back from the tap-to-expand view. -->
       <ChartMenu
         v-if="menu || fullscreen.isFullscreen.value"
-        :items="menuItems"
+        :items="menu ? menuItems : []"
         :is-fullscreen="fullscreen.isFullscreen.value"
         @close="fullscreen.exit"
-      />
+      >
+        <template #toolbar>
+          <ChartSizeControls :size="svgBoxSize" />
+        </template>
+      </ChartMenu>
       <div class="chart-sr-only" aria-live="polite">
         {{
           menuAnnouncement ||

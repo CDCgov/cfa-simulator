@@ -1,6 +1,12 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
+import { useChartExportSize } from "./chartExportSize.js";
 import { isTouchDevice } from "./touch.js";
+
+/** Padding around the expanded chart on desktop, in px. */
+const FRAME_PADDING = 32;
+/** Top padding on desktop: clears the toolbar (size, export menu, close). */
+const TOOLBAR_CLEARANCE = 56;
 
 /**
  * Module-level refcount so multiple expanded charts on the same page
@@ -87,6 +93,12 @@ export interface ChartFullscreenOptions {
    * chart's tooltip, so the chart stays expanded on that press.
    */
   skipEscape?: (event: KeyboardEvent) => boolean;
+  /**
+   * Whether the expanded chart shows the toolbar's size fields. Without
+   * them it fills the window, since a remembered size could not be changed.
+   * Defaults to true.
+   */
+  sizable?: () => boolean;
 }
 
 /**
@@ -119,7 +131,12 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
   // expanded, track the visual viewport and pin the overlay to exactly the
   // visible box instead of `inset: 0`, so the chart and its controls are
   // always fully on screen whatever the page zoom.
-  const visualBox = ref<Record<string, string> | null>(null);
+  const visualBox = ref<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   function updateVisualBox() {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -128,10 +145,10 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     // this equals inset: 0, and it additionally tracks mobile URL-bar
     // collapse. `inset: 0` remains only as the no-API fallback.
     visualBox.value = {
-      top: `${vv.offsetTop}px`,
-      left: `${vv.offsetLeft}px`,
-      width: `${vv.width}px`,
-      height: `${vv.height}px`,
+      top: vv.offsetTop,
+      left: vv.offsetLeft,
+      width: vv.width,
+      height: vv.height,
     };
   }
 
@@ -207,16 +224,90 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
   });
 
   /**
-   * Returns a reactive ChartMenuItem ref that flips between Expand and
-   * Collapse — shared by useChartMenu and any chart (e.g. ChoroplethMap)
-   * that builds its menu list directly.
+   * The menu item that expands the chart, shared by useChartMenu and any
+   * chart (e.g. ChoroplethMap) that builds its menu list directly. Charts
+   * leave it out while expanded, where the toolbar's close button is the
+   * way back.
    */
   const menuItem = computed<ChartMenuItem>(() => ({
-    label: isFullscreen.value ? "Collapse" : "Fullscreen",
+    label: "Fullscreen",
     icon: "expand",
     action: toggle,
-    ariaPressed: isFullscreen.value,
   }));
+
+  const { exportSize: sharedExportSize } = useChartExportSize();
+
+  /**
+   * The size the expanded chart draws at, or `null` to fill the window.
+   * Touch devices always fill: the size controls are a desktop export aid.
+   */
+  const exportSize = computed(() =>
+    isFullscreen.value && !isTouchDevice() && (opts.sizable?.() ?? true)
+      ? sharedExportSize.value
+      : null,
+  );
+
+  /**
+   * Wrapper padding while expanded. With an export size the padding centers
+   * a content box of exactly that size, so in-flow children keep sharing the
+   * svg's origin; a size too big for the window keeps the base padding and
+   * the wrapper scrolls instead.
+   */
+  function framePadding(): string {
+    // Edge-to-edge on touch: padding just frames slivers of the page
+    // underneath on small screens.
+    if (isTouchDevice()) return "0";
+    const size = exportSize.value;
+    if (!size) {
+      return `${TOOLBAR_CLEARANCE}px ${FRAME_PADDING}px ${FRAME_PADDING}px`;
+    }
+    const viewport = visualBox.value ?? {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    const spareWidth = viewport.width - 2 * FRAME_PADDING - size.width;
+    const spareHeight =
+      viewport.height - TOOLBAR_CLEARANCE - FRAME_PADDING - size.height;
+    // Whole pixels, so the svg does not land on a half pixel and blur.
+    const inline = FRAME_PADDING + Math.max(0, Math.floor(spareWidth / 2));
+    const block = Math.max(0, Math.floor(spareHeight / 2));
+    return `${TOOLBAR_CLEARANCE + block}px ${inline}px ${FRAME_PADDING + block}px`;
+  }
+
+  /** Filling the window: a column the chart is centered in. */
+  const fillLayout = {
+    display: "flex",
+    "flex-direction": "column",
+    "justify-content": "center",
+  };
+
+  /**
+   * Drawn at an export size: rows that keep the height they ask for (a flex
+   * column would shrink the svg to fit), from the top, since the padding
+   * already centers a chart that fits, and a centered overflowing one would
+   * have its top out of scrolling reach.
+   */
+  const sizedLayout = {
+    display: "grid",
+    "align-content": "start",
+    overflow: "auto",
+  };
+
+  /** The visual box as CSS, for the wrapper and (as variables) the toolbar. */
+  function visualBoxStyle(): Record<string, string> {
+    const box = visualBox.value;
+    if (!box) return { inset: "0" };
+    return {
+      top: `${box.top}px`,
+      left: `${box.left}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+      // ChartMenu pins its toolbar to the same box with these.
+      "--chart-fullscreen-top": `${box.top}px`,
+      "--chart-fullscreen-left": `${box.left}px`,
+      "--chart-fullscreen-width": `${box.width}px`,
+    };
+  }
 
   /**
    * Critical fullscreen layout as inline styles (only while expanded).
@@ -229,18 +320,13 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
           position: "fixed",
           // Pinned to the visual viewport when the page is pinch-zoomed;
           // identical to inset: 0 otherwise.
-          ...(visualBox.value ?? { inset: "0" }),
+          ...visualBoxStyle(),
           "z-index": "var(--cfasim-z-fullscreen, 1000)",
           background: "var(--color-bg-0, #fff)",
           color: "var(--color-text, inherit)",
-          // Edge-to-edge on touch — padding just frames slivers of the
-          // page underneath on small screens; desktop keeps modal-style
-          // breathing room.
-          padding: isTouchDevice() ? "0" : "2em",
+          padding: framePadding(),
           "box-sizing": "border-box",
-          display: "flex",
-          "flex-direction": "column",
-          "justify-content": "center",
+          ...(exportSize.value ? sizedLayout : fillLayout),
         }
       : undefined,
   );
@@ -255,6 +341,7 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     enter,
     exit,
     menuItem,
+    exportSize,
     fullscreenStyle,
     teleportTarget,
   };

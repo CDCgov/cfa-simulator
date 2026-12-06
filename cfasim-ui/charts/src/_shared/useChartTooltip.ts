@@ -97,7 +97,12 @@ export function useChartTooltip(opts: ChartTooltipOptions) {
         clamp,
         rect,
       );
-      tooltipPos.value = { left: left - rect.left, top: top - rect.top };
+      // Offsets are from the container's scroll origin: expanded at a size
+      // bigger than the window, the container scrolls.
+      tooltipPos.value = {
+        left: left - rect.left + container.scrollLeft,
+        top: top - rect.top + container.scrollTop,
+      };
     },
     { flush: "post" },
   );

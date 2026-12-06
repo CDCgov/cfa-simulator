@@ -6,9 +6,11 @@ import {
   onMounted,
   ref,
   useId,
+  useSlots,
   watch,
   type CSSProperties,
 } from "vue";
+import { isTouchDevice } from "../_shared/touch.js";
 import { canCopyToClipboard } from "./download.js";
 import ChartMenuItemIcon, { type ChartMenuIcon } from "./ChartMenuItemIcon.vue";
 
@@ -31,8 +33,8 @@ const props = withDefaults(
     /** Force the dropdown style even when only one item is provided. */
     forceDropdown?: boolean;
     /**
-     * When the chart is expanded, the menu trigger is replaced by a
-     * persistent close (✕) button that emits `close`.
+     * When the chart is expanded, the trigger stays visible and is joined
+     * by a persistent close (✕) button that emits `close`.
      */
     isFullscreen?: boolean;
   }>(),
@@ -40,6 +42,16 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ (e: "close"): void }>();
+
+defineSlots<{
+  /**
+   * Leads the expanded toolbar on desktop: charts put their size fields
+   * (ChartSizeControls) here. A slot, so a menu that never expands
+   * (DataTable) does not bundle them.
+   */
+  toolbar?: () => unknown;
+}>();
+const slots = useSlots();
 
 // Checked here, not by the chart: after mount so the server and the hydrating
 // client render the same trigger, and the update stays inside this component
@@ -58,6 +70,16 @@ const visibleItems = computed(() => {
 });
 
 const useDropdown = () => props.forceDropdown || visibleItems.value.length > 1;
+
+// The toolbar slot sizes the exports, so it needs something in the menu.
+// Touch screens leave it out: the expanded chart always fills them.
+const showToolbar = computed(
+  () =>
+    props.isFullscreen &&
+    slots.toolbar !== undefined &&
+    visibleItems.value.length > 0 &&
+    !isTouchDevice(),
+);
 
 // A hand-rolled menu button (WAI-ARIA menu pattern) rather than a popover
 // library, so chart consumers do not bundle one. The menu is teleported to
@@ -94,7 +116,7 @@ function positionMenu() {
 function contains(target: EventTarget | null): boolean {
   return (
     target instanceof Node &&
-    (rootRef.value?.contains(target) === true ||
+    (triggerRef.value?.contains(target) === true ||
       menuRef.value?.contains(target) === true)
   );
 }
@@ -212,12 +234,16 @@ watch(open, (isOpen) => (isOpen ? listen() : unlisten()));
 
 onBeforeUnmount(unlisten);
 
-// Dropping to a single item, no items, or into fullscreen unmounts the menu.
+// Dropping to a single item or no items unmounts the menu, and expanding or
+// collapsing moves the trigger out from under it.
+// Separate sources, compared by value: a single getter returning an array
+// would fire on every new `items` list and close an open menu.
 watch(
-  () => [useDropdown(), visibleItems.value.length === 0, props.isFullscreen],
-  ([dropdown, empty, fullscreen]) => {
-    if (!dropdown || empty || fullscreen) open.value = false;
-  },
+  [
+    () => useDropdown() && visibleItems.value.length > 0,
+    () => props.isFullscreen,
+  ],
+  () => (open.value = false),
 );
 </script>
 
@@ -227,33 +253,16 @@ watch(
     v-if="isFullscreen || visibleItems.length > 0"
     ref="rootRef"
     class="chart-menu-trigger-area"
-    :class="{ 'chart-menu-trigger-area--expanded': isFullscreen }"
+    :class="{
+      'chart-menu-trigger-area--expanded': isFullscreen,
+      'chart-menu-trigger-area--pinned': showToolbar,
+    }"
     @focusout="onFocusOut"
   >
-    <!-- Expanded: a close button replaces the menu trigger -->
-    <button
-      v-if="isFullscreen"
-      type="button"
-      class="chart-menu-button chart-close-button"
-      aria-label="Collapse"
-      @click="emit('close')"
-    >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.75"
-        stroke-linecap="round"
-        aria-hidden="true"
-      >
-        <path d="M4 4l8 8M12 4l-8 8" />
-      </svg>
-    </button>
+    <slot v-if="showToolbar" name="toolbar" />
     <!-- Single item: plain button -->
     <button
-      v-else-if="!useDropdown()"
+      v-if="visibleItems.length > 0 && !useDropdown()"
       type="button"
       class="chart-menu-button chart-menu-single"
       :aria-label="visibleItems[0].label"
@@ -267,7 +276,7 @@ watch(
       />
     </button>
     <!-- Multiple items: dropdown menu -->
-    <template v-else>
+    <template v-else-if="visibleItems.length > 0">
       <button
         :id="triggerId"
         ref="triggerRef"
@@ -299,6 +308,7 @@ watch(
           :id="menuId"
           ref="menuRef"
           class="chart-menu-content"
+          :class="{ 'chart-menu-content--expanded': isFullscreen }"
           role="menu"
           :aria-labelledby="triggerId"
           tabindex="-1"
@@ -326,6 +336,27 @@ watch(
         </div>
       </Teleport>
     </template>
+    <!-- Expanded: the way back to the inline chart -->
+    <button
+      v-if="isFullscreen"
+      type="button"
+      class="chart-menu-button chart-close-button"
+      aria-label="Collapse"
+      @click="emit('close')"
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.75"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
   </div>
 </template>
 
@@ -335,14 +366,32 @@ watch(
   top: 0.5em;
   right: 0.5em;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
 }
 
-/* In fullscreen the button anchors to the viewport corner (the wrapper's
+/* In fullscreen the toolbar anchors to the viewport corner (the wrapper's
    content padding doesn't move an absolutely-positioned child), so inset it
    further for modal-style breathing room. */
 .chart-menu-trigger-area--expanded {
   top: 1.25em;
   right: 1.25em;
+}
+
+/* A chart sized past the window scrolls its wrapper, so the toolbar is
+   fixed to the wrapper's box (useChartFullscreen sets the variables) to
+   stay in reach. Above the legend toggles, which scroll under it. */
+.chart-menu-trigger-area--pinned {
+  position: fixed;
+  top: calc(var(--chart-fullscreen-top, 0px) + 1.25em);
+  right: auto;
+  left: calc(
+    var(--chart-fullscreen-left, 0px) + var(--chart-fullscreen-width, 100vw) -
+      1.25em
+  );
+  transform: translateX(-100%);
+  z-index: 2;
 }
 
 .chart-menu-button {
@@ -366,8 +415,8 @@ watch(
   opacity: 1;
 }
 
-/* The close button is always visible while the chart is expanded. */
-.chart-close-button {
+/* The toolbar is always visible while the chart is expanded. */
+.chart-menu-trigger-area--expanded .chart-menu-button {
   opacity: 1;
 }
 
@@ -388,6 +437,11 @@ watch(
     0 8px 16px -4px rgba(0, 0, 0, 0.15),
     0 2px 4px -2px rgba(0, 0, 0, 0.1);
   outline: none;
+}
+
+/* Teleported to <body>, so it has to clear the expanded chart itself. */
+.chart-menu-content--expanded {
+  z-index: calc(var(--cfasim-z-fullscreen, 1000) + 1);
 }
 
 .chart-menu-item {
@@ -424,15 +478,24 @@ watch(
 <style>
 /* Reveal the menu button when the user hovers/focuses anywhere in the
    chart. These reference the parent wrapper classes, so they can't be
-   scoped to ChartMenu. (In fullscreen the menu button is swapped for the
-   always-visible close button, so no rule is needed there.) */
+   scoped to ChartMenu. (In fullscreen the toolbar is always visible, so
+   no rule is needed there.) */
 .line-chart-wrapper:hover .chart-menu-button,
 .bar-chart-wrapper:hover .chart-menu-button,
+.heatmap-wrapper:hover .chart-menu-button,
 .choropleth-wrapper:hover .chart-menu-button,
 .line-chart-wrapper:focus-within .chart-menu-button,
 .bar-chart-wrapper:focus-within .chart-menu-button,
+.heatmap-wrapper:focus-within .chart-menu-button,
 .choropleth-wrapper:focus-within .chart-menu-button {
   opacity: 1;
+}
+
+/* Expanded at a set size: mark the box an export captures. An outline, so
+   it is on the page only, not in the exported image. */
+.is-export-sized > svg,
+.is-export-sized > .heatmap-frame {
+  outline: 1px dashed var(--color-border, #d1d5db);
 }
 
 /* Visually-hidden live region used by each chart wrapper to announce

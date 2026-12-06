@@ -548,7 +548,9 @@ only select and the wheel never hijacks page scrolling:
 
 A grey "Double click to zoom" hint shows until the gesture is used; hide it
 with `:zoom-hint="false"`. The menu's **Fullscreen** item opens the same
-always-interactive expanded view.
+always-interactive expanded view, where a toolbar sets the size the map is
+drawn and exported at (see
+[Exporting at a set size](./line-chart#exporting-at-a-set-size)).
 
 When the map _is_ the page (a map route, a kiosk), pair `zoom` with
 `zoom-mode="scroll"`: the wheel zooms, dragging pans, and touch gestures

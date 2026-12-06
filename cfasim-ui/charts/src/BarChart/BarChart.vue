@@ -6,6 +6,7 @@ import {
   type NumberFormat,
 } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
   formatTick,
@@ -2029,7 +2030,8 @@ function projectAnnotation(
 }
 
 function pointerToIndex(clientX: number, clientY: number): number | null {
-  const rect = containerRef.value?.getBoundingClientRect();
+  // The svg's box, not the wrapper's: expanded, the wrapper pads the svg.
+  const rect = svgRef.value?.getBoundingClientRect();
   if (!rect) return null;
   if (!hasLayout.value) return null;
   const { start, end } = visibleRange.value;
@@ -2123,6 +2125,8 @@ const {
   triggerCsvDownload,
   menuFilename,
   isFullscreen,
+  isExportSized,
+  drawnSize,
   fullscreenStyle,
   teleportTarget,
   exitFullscreen,
@@ -2614,7 +2618,10 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       ref="containerRef"
       v-bind="$attrs"
       class="bar-chart-wrapper"
-      :class="{ 'is-fullscreen': isFullscreen }"
+      :class="{
+        'is-fullscreen': isFullscreen,
+        'is-export-sized': isExportSized,
+      }"
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
@@ -2623,7 +2630,11 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         :items="menuItems"
         :is-fullscreen="isFullscreen"
         @close="exitFullscreen"
-      />
+      >
+        <template #toolbar>
+          <ChartSizeControls :size="drawnSize" />
+        </template>
+      </ChartMenu>
       <div class="chart-sr-only" aria-live="polite">
         {{
           menuAnnouncement ||

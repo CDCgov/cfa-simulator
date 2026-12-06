@@ -153,7 +153,7 @@ export interface ChartMenuOptions {
 /**
  * Computes the standard chart menu items (Fullscreen, copy and save as SVG
  * and PNG, Download CSV) plus the CSV-download-link state shared by every
- * chart.
+ * chart. The export items stay on offer while the chart is expanded.
  */
 export function useChartMenu(opts: ChartMenuOptions) {
   const svgRef = ref<SVGSVGElement | null>(null);
@@ -170,6 +170,8 @@ export function useChartMenu(opts: ChartMenuOptions) {
     ? useChartFullscreen({
         target: opts.fullscreenTarget,
         skipEscape: opts.skipEscape,
+        // The size fields come with the menu: see ChartMenu's toolbar.
+        sizable: () => hasMenuItems.value,
       })
     : null;
 
@@ -177,7 +179,8 @@ export function useChartMenu(opts: ChartMenuOptions) {
     const fname = resolvedFilename();
     const show = menuItemFilter(opts.menuItems?.());
     const out: ChartMenuItem[] = [];
-    if (fullscreen && show("fullscreen")) {
+    // Expanded, the toolbar's close button is the way back.
+    if (fullscreen && show("fullscreen") && !fullscreen.isFullscreen.value) {
       out.push(fullscreen.menuItem.value);
     }
     out.push(
@@ -241,6 +244,8 @@ export function useChartMenu(opts: ChartMenuOptions) {
     triggerCsvDownload,
     resolvedFilename,
     isFullscreen: fullscreen?.isFullscreen ?? ref(false),
+    /** Size the expanded chart draws at; `null` fills the window. */
+    exportSize: fullscreen?.exportSize ?? computed(() => null),
     fullscreenStyle: fullscreen?.fullscreenStyle ?? computed(() => undefined),
     teleportTarget: fullscreen?.teleportTarget ?? computed(() => "body"),
     exitFullscreen: fullscreen?.exit ?? (() => {}),

@@ -142,6 +142,12 @@ const emit = defineEmits<{
   right: calc(var(--zoom-controls-inset) + 32px);
 }
 
+/* Expanded, the menu is a toolbar of varying width: sit under it instead. */
+.chart-zoom-controls--expanded.chart-zoom-controls--beside-menu {
+  top: calc(var(--zoom-controls-inset) + 32px);
+  right: var(--zoom-controls-inset);
+}
+
 /* Same look as .chart-menu-button, but always visible — no hover reveal. */
 .chart-zoom-button {
   display: flex;

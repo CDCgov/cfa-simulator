@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
   formatTick,
@@ -2128,7 +2129,8 @@ function projectInterval(
 }
 
 function indexFromPointer(clientX: number): number | null {
-  const rect = containerRef.value?.getBoundingClientRect();
+  // The svg's box, not the wrapper's: expanded, the wrapper pads the svg.
+  const rect = svgRef.value?.getBoundingClientRect();
   if (!rect) return null;
   const { min: xMin, max: xMax } = xDomain.value;
   const range = xMax - xMin || 1;
@@ -2198,6 +2200,8 @@ const {
   triggerCsvDownload,
   menuFilename,
   isFullscreen,
+  isExportSized,
+  drawnSize,
   fullscreenStyle,
   teleportTarget,
   exitFullscreen,
@@ -2849,7 +2853,10 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
       ref="containerRef"
       v-bind="$attrs"
       class="line-chart-wrapper"
-      :class="{ 'is-fullscreen': isFullscreen }"
+      :class="{
+        'is-fullscreen': isFullscreen,
+        'is-export-sized': isExportSized,
+      }"
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
@@ -2858,7 +2865,11 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         :items="menuItems"
         :is-fullscreen="isFullscreen"
         @close="exitFullscreen"
-      />
+      >
+        <template #toolbar>
+          <ChartSizeControls :size="drawnSize" />
+        </template>
+      </ChartMenu>
       <div class="chart-sr-only" aria-live="polite">
         {{
           menuAnnouncement ||

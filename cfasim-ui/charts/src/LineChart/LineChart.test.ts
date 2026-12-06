@@ -6,6 +6,7 @@ import type { AreaSection } from "./LineChart.vue";
 import { stackAreas } from "./stackAreas.js";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import * as download from "../ChartMenu/download.js";
+import { useChartExportSize } from "../_shared/chartExportSize.js";
 import { CHART_MENU_ITEM_KEYS } from "../_shared/chartProps.js";
 
 type Wrapper = ReturnType<typeof mount>;
@@ -505,7 +506,7 @@ describe("LineChart", () => {
       expect(csvSpy).toHaveBeenLastCalledWith("custom,csv\n1,2", "chart");
     });
 
-    it("expands fullscreen with Escape handling, body overflow lock, and attr forwarding", async () => {
+    it("expands fullscreen with Escape handling, body overflow lock, export sizing, and attr forwarding", async () => {
       document.body.style.overflow = "auto";
       const wrapper = mount(LineChart, {
         props: { data: [1, 2, 3], height: 100 },
@@ -528,6 +529,42 @@ describe("LineChart", () => {
       expect(expanded()?.style.position).toBe("fixed");
       expect(document.body.style.overflow).toBe("hidden");
       expect(document.querySelector(".chart-close-button")).not.toBeNull();
+
+      // Expanded, the menu keeps its exports and the chart draws at the
+      // shared export size.
+      const labels = wrapper
+        .findComponent(ChartMenu)
+        .props("items")
+        .map((item) => item.label);
+      expect(labels).toContain("Save PNG");
+      expect(labels).not.toContain("Fullscreen");
+      const { setExportSize } = useChartExportSize();
+      setExportSize({ width: 640, height: 360 });
+      await nextTick();
+      const svg = expanded()!.querySelector(":scope > svg")!;
+      expect(svg.getAttribute("width")).toBe("640");
+      expect(svg.getAttribute("height")).toBe("360");
+      expect(expanded()!.style.overflow).toBe("auto");
+
+      // A chart with nothing to export has no size fields, so it fills
+      // the window whatever size is remembered.
+      const noExports = mount(LineChart, {
+        props: { data: [1, 2, 3], menuItems: ["fullscreen"] },
+        attachTo: document.body,
+      });
+      menuItem(noExports, "Fullscreen").action();
+      await nextTick();
+      expect(
+        Array.from(
+          document.querySelectorAll<HTMLElement>(".is-fullscreen"),
+          (element) => element.style.overflow,
+        ),
+      ).toEqual(["auto", ""]);
+      noExports.unmount();
+
+      setExportSize(null);
+      await nextTick();
+      expect(expanded()!.style.overflow).toBe("");
 
       // Escape inside an open menu does not collapse fullscreen.
       const menu = document.createElement("div");

@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { DOMWrapper, mount, type VueWrapper } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { h, nextTick } from "vue";
 import ChartMenu from "./ChartMenu.vue";
+import ChartSizeControls from "./ChartSizeControls.vue";
 import * as download from "./download.js";
+import { useChartExportSize } from "../_shared/chartExportSize.js";
+import { isTouchDevice } from "../_shared/touch.js";
+
+vi.mock("../_shared/touch.js", () => ({ isTouchDevice: vi.fn(() => false) }));
 
 const wrappers: VueWrapper[] = [];
 afterEach(() => {
@@ -63,6 +68,9 @@ describe("ChartMenu", () => {
     expect(button.attributes("aria-expanded")).toBe("true");
     expect(menu().element.parentElement).toBe(document.body);
     expect(add).toHaveBeenCalledWith("pointerdown", expect.any(Function), true);
+    // A parent re-render that hands over an equal list leaves the menu open.
+    await wrapper.setProps({ items: [...items] });
+    expect(menu().exists()).toBe(true);
     await itemEls()[1].trigger("click");
     expect(items[1].action).toHaveBeenCalledOnce();
     expect(menu().exists()).toBe(false);
@@ -97,6 +105,60 @@ describe("ChartMenu", () => {
     );
     await nextTick();
     expect(menu().exists()).toBe(false);
+  });
+
+  it("keeps the menu while expanded and sets the shared size from its fields", async () => {
+    const { exportSize, setExportSize } = useChartExportSize();
+    const toolbar = () =>
+      h(ChartSizeControls, { size: { width: 1216.4, height: 712 } });
+    const mountExpanded = (
+      items = [{ label: "Save PNG", action: vi.fn() }],
+    ) => {
+      const expanded = mount(ChartMenu, {
+        props: { items, isFullscreen: true, forceDropdown: true },
+        slots: { toolbar },
+        attachTo: document.body,
+      });
+      wrappers.push(expanded);
+      return expanded;
+    };
+    const wrapper = mountExpanded();
+    const field = (dimension: "Width" | "Height") =>
+      wrapper.find<HTMLInputElement>(`[aria-label="${dimension} in pixels"]`);
+    const enter = async (dimension: "Width" | "Height", value: string) => {
+      field(dimension).element.value = value;
+      await field(dimension).trigger("change");
+    };
+    const fit = wrapper.find<HTMLButtonElement>(".chart-size-fit");
+
+    expect(trigger(wrapper).exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Collapse"]').exists()).toBe(true);
+    expect(field("Width").element.value).toBe("1216");
+    expect(fit.element.disabled).toBe(true);
+
+    // One field pins the other at the size the chart has now.
+    await enter("Width", "800");
+    expect(exportSize.value).toEqual({ width: 800, height: 712 });
+    await enter("Height", "99999");
+    expect(exportSize.value).toEqual({ width: 800, height: 4000 });
+    expect(field("Height").element.value).toBe("4000");
+    await enter("Width", "");
+    expect(field("Width").element.value).toBe("800");
+
+    await fit.trigger("click");
+    expect(exportSize.value).toBeNull();
+    expect(field("Width").element.value).toBe("1216");
+
+    // No fields without exports to size, or on a touch screen.
+    const closeOnly = mountExpanded([]);
+    vi.mocked(isTouchDevice).mockReturnValue(true);
+    const touch = mountExpanded();
+    expect(closeOnly.find(".chart-size-controls").exists()).toBe(false);
+    expect(touch.find(".chart-size-controls").exists()).toBe(false);
+    expect(trigger(touch).exists()).toBe(true);
+
+    vi.mocked(isTouchDevice).mockReturnValue(false);
+    setExportSize(null);
   });
 
   it("reveals clipboard items after mount only when clipboard is available", async () => {

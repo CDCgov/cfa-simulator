@@ -2766,9 +2766,24 @@ the page is not a secure context; a copy is reported through the chart's live
 region), then Download CSV. `menuItems` narrows the list to the keys given
 (`fullscreen`, `save-png`, `copy-png`, `save-svg`, `copy-svg`, `csv`), always
 in that order. Fullscreen grows the chart to fill the browser
-window so the plot has more room; while expanded the menu trigger is replaced
-by a close (✕) button: click it or press <kbd>Esc</kbd> to return to the
-inline size. Set `menu="false"` to hide the trigger entirely.
+window so the plot has more room. While expanded, a toolbar at the top keeps
+the save, copy and download items in its menu next to a close (✕) button:
+click it or press <kbd>Esc</kbd> to return to the inline size. Set
+`menu="false"` to hide the trigger entirely.
+
+#### Exporting at a set size
+
+The expanded toolbar starts with **Size** fields: the width and height the
+chart is drawn at, in CSS pixels. Change either one and the chart redraws at
+exactly that size, outlined and centered in the window (scrolling when it is
+larger than the window), so a save or copy from the toolbar menu exports
+those dimensions: the SVG at that size, the PNG at twice it for sharpness.
+The size is kept in `localStorage` and shared by every chart on the site, so
+the next chart expanded opens at the same size. The reset button beside the
+fields clears it and goes back to filling the window. Touch screens always
+fill the window and leave the fields out. BarChart, Heatmap and
+ChoroplethMap have the same toolbar; on a map the size is the box of the map
+itself, with the title and legend above it, as in its exports.
 
 While expanded the chart is teleported to `<body>` so it reliably covers the
 viewport even when an ancestor uses `transform`, `filter`, `contain`, or
