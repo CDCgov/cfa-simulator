@@ -105,6 +105,23 @@ const scatterSpec = {
   },
 };
 
+const shapeSpec = {
+  data: {
+    values: runs.flatMap((run, i) => [
+      { ...run, scenario: "Baseline" },
+      { r0: run.r0, peak: Math.round(run.peak * 0.7 - (i % 2)), scenario: "Masking" },
+      { r0: run.r0, peak: Math.round(run.peak * 0.45 + (i % 3)), scenario: "Vaccination" },
+    ]),
+  },
+  mark: { type: "point", filled: true, size: 60 },
+  encoding: {
+    x: { field: "r0", type: "quantitative", title: "R₀" },
+    y: { field: "peak", type: "quantitative", title: "Peak cases (%)" },
+    color: { field: "scenario", type: "nominal" },
+    shape: { field: "scenario", type: "nominal" },
+  },
+};
+
 const states = ["AL", "CO", "DE", "HI", "ID", "KS", "ME", "NV"];
 const ages2 = ["0-4", "5-17", "18-49", "50-64", "65+"];
 const coverage = states.flatMap((state, i) =>
@@ -391,23 +408,55 @@ const { component, props, warnings } = vegaLiteToChart(spec, { data: rows });
 // <component :is="charts[component]" v-bind="props" />
 ```
 
+### Point shapes
+
+A `shape` field on a `point` mark gives each of its values a shape, in
+Vega-Lite's default order (`circle`, `square`, `triangle-up`, `cross`,
+`diamond`, then the other three triangles) or from `scale.range`. On the
+same field as `color`, every series differs by shape as well as by color;
+with no `color` field, it splits the points into one series per value. A
+constant `shape: { value }`, the mark's `shape` property and the `square`
+mark set one shape for the whole layer.
+
+<ComponentDemo>
+  <VegaLiteChart :spec="shapeSpec" :height="260" :chart-padding="12" />
+
+<template #code>
+
+```ts
+const spec = {
+  data: { values: runs }, // [{ r0: 1.2, peak: 19, scenario: "Baseline" }, ...]
+  mark: { type: "point", filled: true, size: 60 },
+  encoding: {
+    x: { field: "r0", type: "quantitative", title: "R₀" },
+    y: { field: "peak", type: "quantitative", title: "Peak cases (%)" },
+    color: { field: "scenario", type: "nominal" },
+    shape: { field: "scenario", type: "nominal" },
+  },
+};
+```
+
+  </template>
+</ComponentDemo>
+
 ## Supported subset
 
-| Spec                        | Supported                                                                                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Top level                   | `title` (text, multi-line), numeric `width` / `height`, inline `data.values`, `layer` (nested, inheriting data and encodings)                                                                                       |
-| Marks                       | `line`, `trail`, `point`, `circle`, `square`, `area`, `bar`, `rect`, `rule`, `errorbar`, `errorband`, `text`                                                                                                        |
-| Mark properties             | `color`, `opacity`, `strokeWidth`, `strokeDash`, `interpolate` (`linear`, `step`, `step-before`, `step-after`, `monotone`), `point: true`, `filled`, `size`, `cornerRadius` / `stroke` / `fontSize` on heatmaps     |
-| `x` / `y`                   | `quantitative`, `temporal`, `nominal` and `ordinal` fields; `datum` for rules and text; `x2` / `y2`; `bin: "binned"` bars                                                                                           |
-| `color`                     | a nominal or ordinal field (one series per value; `scale.domain` / `scale.range`), a constant `value`, a quantitative field on point and rect marks (`legend.title`, `legend.format`, `legend: null`)               |
-| `size`, `opacity`           | fields on point marks, `value`                                                                                                                                                                                      |
-| `xOffset` / `yOffset`       | groups bars side by side                                                                                                                                                                                            |
-| `text`                      | a field or value on `text` marks; over a `rect` heatmap, the cell labels (`format`)                                                                                                                                 |
-| Stacking                    | stacked bars and areas by color (default), `stack: "normalize"`, `stack: null`                                                                                                                                      |
-| `sort`                      | arrays, `"ascending"` / `"descending"`, `null`, and channel sorts like `"-y"` (by each value's sum)                                                                                                                 |
-| `scale`                     | `type: "log"` on the value axis, `domain` (on a line chart it widens either axis and never clips)                                                                                                                   |
-| `axis`                      | `title`, `format` (d3), `formatType: "time"`, `grid`, `axis: null` for a bar value axis or a heatmap axis, `orient: "top"` and `labelAngle` on a heatmap's `x`                                                      |
-| Not supported (each warned) | `transform`, `aggregate`, `timeUnit`, `bin: true`, `url` data without the `data` prop, `config`, `params` / selections, `facet` / `repeat` / `concat`, color `scheme`s, other marks, interpolations and scale types |
+| Spec                        | Supported                                                                                                                                                                                                                                                                               |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top level                   | `title` (text, multi-line), numeric `width` / `height`, inline `data.values`, `layer` (nested, inheriting data and encodings)                                                                                                                                                           |
+| Marks                       | `line`, `trail`, `point`, `circle`, `square`, `area`, `bar`, `rect`, `rule`, `errorbar`, `errorband`, `text`                                                                                                                                                                            |
+| Mark properties             | `color`, `opacity`, `strokeWidth`, `strokeDash`, `interpolate` (`linear`, `step`, `step-before`, `step-after`, `monotone`), `point: true`, `filled`, `size`, `shape` on `point` marks, `cornerRadius` / `stroke` / `fontSize` on heatmaps                                               |
+| `x` / `y`                   | `quantitative`, `temporal`, `nominal` and `ordinal` fields; `datum` for rules and text; `x2` / `y2`; `bin: "binned"` bars                                                                                                                                                               |
+| `color`                     | a nominal or ordinal field (one series per value; `scale.domain` / `scale.range`), a constant `value`, a quantitative field on point and rect marks (`legend.title`, `legend.format`, `legend: null`)                                                                                   |
+| `size`, `opacity`           | fields on point marks, `value`                                                                                                                                                                                                                                                          |
+| `shape`                     | on `point` marks: a nominal or ordinal field (the `color` field, or with no `color` field one series per value; `scale.domain` / `scale.range`), a constant `value`; named shapes `circle`, `square`, `cross`, `diamond`, `triangle-up` / `-down` / `-left` / `-right`                  |
+| `xOffset` / `yOffset`       | groups bars side by side                                                                                                                                                                                                                                                                |
+| `text`                      | a field or value on `text` marks; over a `rect` heatmap, the cell labels (`format`)                                                                                                                                                                                                     |
+| Stacking                    | stacked bars and areas by color (default), `stack: "normalize"`, `stack: null`                                                                                                                                                                                                          |
+| `sort`                      | arrays, `"ascending"` / `"descending"`, `null`, and channel sorts like `"-y"` (by each value's sum)                                                                                                                                                                                     |
+| `scale`                     | `type: "log"` on the value axis, `domain` (on a line chart it widens either axis and never clips)                                                                                                                                                                                       |
+| `axis`                      | `title`, `format` (d3), `formatType: "time"`, `grid`, `axis: null` for a bar value axis or a heatmap axis, `orient: "top"` and `labelAngle` on a heatmap's `x`                                                                                                                          |
+| Not supported (each warned) | `transform`, `aggregate`, `timeUnit`, `bin: true`, `url` data without the `data` prop, `config`, `params` / selections, `facet` / `repeat` / `concat`, color `scheme`s, custom `shape` paths, a `shape` field apart from the `color` field, other marks, interpolations and scale types |
 
 The chart applies its own styling: Vega-Lite's default grid lines, axis
 padding and color scheme are not copied.

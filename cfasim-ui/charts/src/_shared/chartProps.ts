@@ -96,9 +96,10 @@ export interface LineMarkStyle {
   /** Radius of each dot in pixels, or one per point (see `PerPoint`). */
   dotRadius?: PerPoint<number>;
   /**
-   * Shape of each dot: `"circle"` (default), `"square"`, `"diamond"` or
-   * `"triangle"`, each covering about the area of a circle of `dotRadius`.
-   * The legend draws the same shape.
+   * Shape of each dot: `"circle"` (default), `"square"`, `"diamond"`,
+   * `"triangle"`, `"triangle-down"`, `"triangle-left"`,
+   * `"triangle-right"`, `"cross"`, `"x"` or `"star"`, each covering about
+   * the area of a circle of `dotRadius`. The legend draws the same shape.
    */
   dotShape?: DotShape;
   /** Label shown in the inline legend. */

@@ -30,6 +30,16 @@ A responsive SVG line chart with support for multiple series, axis labels, and c
 import { ref, computed } from "vue";
 import { stackAreas, sharedExtent, groupSeries } from "@cfasim-ui/charts";
 
+// One flat series per dot shape, for the shape reference demo.
+const dotShapes = ["circle", "square", "diamond", "triangle", "triangle-down", "triangle-left", "triangle-right", "cross", "x", "star"];
+const dotShapeSeries = dotShapes.map((dotShape, i) => ({
+  legend: dotShape,
+  data: [1, 2, 3, 4, 5].map(() => dotShapes.length - i),
+  dots: true,
+  dotRadius: 4.5,
+  dotShape,
+}));
+
 const regionA = [4, 9, 18, 31, 42, 38, 27, 15];
 const regionB = [1, 2, 4, 7, 11, 14, 12, 9];
 const sharedY = sharedExtent([regionA, regionB]);
@@ -945,8 +955,8 @@ baseline or counterfactual apart from the scenario it is compared to.
 
 Color alone does not separate series for every reader. `dash` gives a line
 its own SVG `stroke-dasharray` (it wins over `dashed`), and `dotShape` draws
-its dots as a `"circle"`, `"square"`, `"diamond"` or `"triangle"`. The
-legend shows both.
+its dots in one of the [ten shapes below](#dot-shapes). The legend shows
+both.
 
 <ComponentDemo>
   <LineChart
@@ -993,6 +1003,61 @@ legend shows both.
     },
   ]"
   tooltip-trigger="hover"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+#### Dot shapes
+
+`dotShape` takes `"circle"` (the default), `"square"`, `"diamond"`,
+`"triangle"`, `"triangle-down"`, `"triangle-left"`, `"triangle-right"`,
+`"cross"`, `"x"` or `"star"`. Every shape covers about the area of a
+circle of the series' `dotRadius`, so they carry the same visual weight,
+and each works on a dots-only series (`line: false`) for a scatter plot.
+
+<ComponentDemo>
+  <LineChart
+    :series="dotShapeSeries"
+    :y-min="0"
+    :y-max="11"
+    :height="300"
+    legend-layout="grid"
+  />
+
+<template #code>
+
+```vue
+<script setup>
+const dotShapes = [
+  "circle",
+  "square",
+  "diamond",
+  "triangle",
+  "triangle-down",
+  "triangle-left",
+  "triangle-right",
+  "cross",
+  "x",
+  "star",
+];
+
+const series = dotShapes.map((dotShape, i) => ({
+  legend: dotShape,
+  data: [1, 2, 3, 4, 5].map(() => dotShapes.length - i),
+  dots: true,
+  dotRadius: 4.5,
+  dotShape,
+}));
+</script>
+
+<LineChart
+  :series="series"
+  :y-min="0"
+  :y-max="11"
+  :height="300"
+  legend-layout="grid"
 />
 ```
 
@@ -2833,7 +2898,7 @@ interface Series {
   outlineWidth?: number; // extra width added to strokeWidth (default: 4)
   dots?: boolean;
   dotRadius?: PerPoint<number>; // one value, or one per point
-  dotShape?: DotShape; // "circle" (default) | "square" | "diamond" | "triangle"
+  dotShape?: DotShape; // "circle" (default), "square", "cross", ... (see Dot shapes)
   colorValue?: number | ArrayLike<number>; // colored through colorScale; one number or one per point
   dotFill?: PerPoint<string>;
   dotStroke?: string;

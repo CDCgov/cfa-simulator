@@ -14,6 +14,7 @@ import {
   type ChartAnnotation,
   type ColorScale,
   type ChartInterval,
+  type DotShape,
   type LineCurve,
 } from "../_shared/index.js";
 
@@ -60,6 +61,8 @@ export interface VegaLiteMarkDef {
   opacity?: number;
   strokeWidth?: number;
   strokeDash?: number[];
+  /** A named shape, on `point` marks. */
+  shape?: string;
   point?: boolean | object;
   line?: boolean | object;
   interpolate?: string;
@@ -339,24 +342,37 @@ function colorScale(
   return (v) => range[Math.max(0, domain.indexOf(v)) % range.length];
 }
 
-/** Rows split by the `color` field (one group when there is none). */
+interface Group {
+  key?: string;
+  rows: Row[];
+  color?: string;
+  /** Dot shape of the group's series, on point marks. */
+  shape?: DotShape;
+}
+
+/**
+ * Rows split by a discrete field (one group when there is none): the
+ * `color` field, which also colors each group, or a `shape` field.
+ */
 function groupsOf(
   rows: readonly Row[],
-  colorDef: VegaLiteFieldDef | undefined,
+  def: VegaLiteFieldDef | undefined,
   warn: Warn,
-): { key?: string; rows: Row[]; color?: string }[] {
-  const field = fieldOf(colorDef, "color", warn);
-  if (!field || !colorDef) {
-    const value = colorDef?.value;
+  channel: "color" | "shape" = "color",
+): Group[] {
+  const colored = channel === "color";
+  const field = fieldOf(def, channel, warn);
+  if (!field || !def) {
+    const value = colored ? def?.value : undefined;
     return [
       { rows: [...rows], color: typeof value === "string" ? value : undefined },
     ];
   }
-  if (!isDiscrete(colorDef)) {
-    warn("a continuous `color` field is not supported");
+  if (!isDiscrete(def)) {
+    warn(`a continuous \`${channel}\` field is not supported`);
     return [{ rows: [...rows] }];
   }
-  const color = colorScale(rows, field, colorDef, warn);
+  const color = colored ? colorScale(rows, field, def, warn) : undefined;
   const byValue = new Map<unknown, Row[]>();
   for (const r of rows) {
     const k = get(r, field);
@@ -364,11 +380,92 @@ function groupsOf(
     if (list) list.push(r);
     else byValue.set(k, [r]);
   }
-  return domainOf(rows, field, colorDef, warn).map((v) => ({
+  return domainOf(rows, field, def, warn).map((v) => ({
     key: String(v),
     rows: byValue.get(v) ?? [],
-    color: color(v),
+    color: color?.(v),
   }));
+}
+
+/** Vega-Lite's named point shapes, as dot shapes. */
+const DOT_SHAPES = new Map<unknown, DotShape>([
+  ["circle", "circle"],
+  ["square", "square"],
+  ["cross", "cross"],
+  ["diamond", "diamond"],
+  ["triangle", "triangle"],
+  ["triangle-up", "triangle"],
+  ["triangle-down", "triangle-down"],
+  ["triangle-right", "triangle-right"],
+  ["triangle-left", "triangle-left"],
+]);
+
+/** Vega's default `symbol` range: the shapes of a `shape` field's values. */
+const SHAPE_RANGE = [
+  "circle",
+  "square",
+  "triangle-up",
+  "cross",
+  "diamond",
+  "triangle-right",
+  "triangle-down",
+  "triangle-left",
+];
+
+function dotShapeOf(shape: unknown, warn: Warn): DotShape | undefined {
+  if (shape === undefined || shape === null) return undefined;
+  const dotShape = DOT_SHAPES.get(shape);
+  if (!dotShape) warn(`\`shape: "${shape}"\` is not supported`);
+  return dotShape;
+}
+
+/**
+ * A layer's rows split into series, each with its dot shape. Series
+ * split by the `color` field, or on a `point` mark with no `color`
+ * field, by the `shape` field. A `shape` field on the `color` field
+ * gives each series a shape as well as a color.
+ */
+function seriesGroups(
+  u: Unit,
+  rows: readonly Row[],
+  colorDef: VegaLiteFieldDef | undefined,
+  warn: Warn,
+): Group[] {
+  const { mark, encoding } = u;
+  const byColor = (shape: DotShape | undefined) =>
+    groupsOf(rows, colorDef, warn).map((group) => ({ ...group, shape }));
+  // Only a `point` mark takes a shape: `circle` and `square` fix theirs.
+  if (mark.type !== "point") {
+    return byColor(mark.type === "square" ? "square" : undefined);
+  }
+  const shapeDef = encoding.shape;
+  const field = fieldOf(shapeDef, "shape", warn);
+  if (!shapeDef || !field) {
+    return byColor(dotShapeOf(shapeDef?.value ?? mark.shape, warn));
+  }
+  if (!isDiscrete(shapeDef)) {
+    warn("a continuous `shape` field is not supported");
+    return byColor(undefined);
+  }
+  if (colorDef?.field && colorDef.field !== field) {
+    warn("a `shape` field is only supported alone or on the `color` field");
+    return byColor(undefined);
+  }
+  const domain = domainOf(rows, field, shapeDef, warn).map(String);
+  const range = Array.isArray(shapeDef.scale?.range)
+    ? shapeDef.scale.range
+    : SHAPE_RANGE;
+  const constantColor = colorDef?.value;
+  const groups = colorDef?.field
+    ? groupsOf(rows, colorDef, warn)
+    : groupsOf(rows, shapeDef, warn, "shape").map((group) => ({
+        ...group,
+        color: typeof constantColor === "string" ? constantColor : undefined,
+      }));
+  return groups.map((group) => {
+    const index = Math.max(0, domain.indexOf(group.key ?? ""));
+    return { ...group, shape: dotShapeOf(range[index % range.length], warn) };
+  });
 }
 
 function labelOf(def?: VegaLiteFieldDef): string | undefined {
@@ -474,7 +571,12 @@ function lineChart(
     );
     const pointMark = POINT_MARKS.has(kind);
     const shaded = pointMark && encoding.color?.type === "quantitative";
-    const groups = groupsOf(usable, shaded ? undefined : encoding.color, warn);
+    const groups = seriesGroups(
+      u,
+      usable,
+      shaded ? undefined : encoding.color,
+      warn,
+    );
     const sortX = (rows: Row[]) => sortBy(rows, (r) => xValue(r, x, axis));
     const style = (g: (typeof groups)[number]) => ({
       ...((mark.color ?? g.color) !== undefined && {
@@ -548,6 +650,7 @@ function lineChart(
           strokeWidth: mark.strokeWidth,
         }),
         ...(dashed && { dashed: true }),
+        ...(g.shape && { dotShape: g.shape }),
       };
       if (pointMark) colorScale = pointStyle(s, rows, u, warn) ?? colorScale;
       series.push(s);
@@ -1140,7 +1243,7 @@ function barChart(
     if (!c || !v) continue;
     const curve = curveOf(u.mark, warn);
     const at = (r: Row) => pos(get(r, c));
-    for (const g of groupsOf(rowsFor(u), u.encoding.color, warn)) {
+    for (const g of seriesGroups(u, rowsFor(u), u.encoding.color, warn)) {
       // On the bars' axis, in axis order; rows off it are dropped.
       const pts = sortBy(
         g.rows.filter(
@@ -1162,6 +1265,7 @@ function barChart(
         ...(isLine
           ? u.mark.point && { dots: true }
           : { dots: true, strokeWidth: 0, dotRadius: 3 }),
+        ...(g.shape && { dotShape: g.shape }),
       });
     }
   }

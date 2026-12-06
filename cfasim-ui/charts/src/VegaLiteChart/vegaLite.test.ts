@@ -185,6 +185,133 @@ describe("vegaLiteToChart: LineChart", () => {
   });
 });
 
+describe("vegaLiteToChart: dot shapes", () => {
+  const points = [
+    { x: 1, y: 1, group: "a", site: "n" },
+    { x: 2, y: 2, group: "b", site: "n" },
+    { x: 3, y: 3, group: "c", site: "s" },
+  ];
+  const xy = {
+    x: { field: "x", type: "quantitative" },
+    y: { field: "y", type: "quantitative" },
+  } as const;
+  const shapesOf = (spec: VegaLiteSpec) =>
+    translate("LineChart", spec, points).props.series!.map((series) => [
+      series.legend,
+      series.dotShape,
+    ]);
+
+  it("maps square marks, the mark's shape, and a shape value", () => {
+    expect(shapesOf({ mark: "square", encoding: xy })).toEqual([
+      [undefined, "square"],
+    ]);
+    expect(shapesOf({ mark: "circle", encoding: xy })).toEqual([
+      [undefined, undefined],
+    ]);
+    expect(
+      shapesOf({
+        mark: { type: "point", shape: "triangle-up" },
+        encoding: xy,
+      }),
+    ).toEqual([[undefined, "triangle"]]);
+    // The channel wins over the mark property.
+    expect(
+      shapesOf({
+        mark: { type: "point", shape: "diamond" },
+        encoding: { ...xy, shape: { value: "cross" } },
+      }),
+    ).toEqual([[undefined, "cross"]]);
+
+    const arrow = translate(
+      "LineChart",
+      { mark: { type: "point", shape: "arrow" }, encoding: xy },
+      points,
+    );
+    expect(arrow.props.series![0].dotShape).toBeUndefined();
+    expect(arrow.warnings).toEqual(['`shape: "arrow"` is not supported']);
+  });
+
+  it("splits series by a shape field, or shapes the color field's series", () => {
+    // Alone, the field splits the series, in Vega-Lite's default shapes.
+    const alone = translate(
+      "LineChart",
+      {
+        mark: "point",
+        encoding: {
+          ...xy,
+          shape: { field: "group", type: "nominal" },
+          color: { value: "teal" },
+        },
+      },
+      points,
+    );
+    expect(
+      alone.props.series!.map((series) => [
+        series.legend,
+        series.dotShape,
+        series.color,
+      ]),
+    ).toEqual([
+      ["a", "circle", "teal"],
+      ["b", "square", "teal"],
+      ["c", "triangle", "teal"],
+    ]);
+
+    // On the color field, each series keeps its color and gains a shape.
+    const both = translate(
+      "LineChart",
+      {
+        mark: "point",
+        encoding: {
+          ...xy,
+          color: { field: "group", type: "nominal" },
+          shape: {
+            field: "group",
+            type: "nominal",
+            scale: { range: ["diamond", "triangle-down"] },
+          },
+        },
+      },
+      points,
+    );
+    expect(both.props.series!.map((series) => series.dotShape)).toEqual([
+      "diamond",
+      "triangle-down",
+      "diamond",
+    ]);
+    expect(new Set(both.props.series!.map((series) => series.color)).size).toBe(
+      3,
+    );
+
+    const mismatched = translate(
+      "LineChart",
+      {
+        mark: "point",
+        encoding: {
+          ...xy,
+          color: { field: "group", type: "nominal" },
+          shape: { field: "site", type: "nominal" },
+        },
+      },
+      points,
+    );
+    expect(mismatched.props.series).toHaveLength(3);
+    expect(mismatched.props.series![0].dotShape).toBeUndefined();
+    expect(mismatched.warnings).toEqual([
+      "a `shape` field is only supported alone or on the `color` field",
+    ]);
+  });
+
+  it("shapes a point layer over bars", () => {
+    const { props } = translate("BarChart", {
+      data: { values: points },
+      encoding: { x: { field: "group", type: "nominal" }, y: xy.y },
+      layer: [{ mark: "bar" }, { mark: "square" }],
+    });
+    expect(props.summaryLines![0].dotShape).toBe("square");
+  });
+});
+
 describe("vegaLiteToChart: BarChart", () => {
   const counts = [
     { day: "Tue", group: "a", n: 2 },
