@@ -171,6 +171,37 @@ edges (values outside them are dropped). `domain` fixes the range for
 equal-width or stepped bins. See the
 [BarChart histogram demo](./charts/bar-chart#histograms-x2).
 
+## boxStats
+
+Summarizes raw values as a box-and-whisker entry for `BarChart`'s `box`
+(it is also exported from `@cfasim-ui/charts`): the quartiles, the
+whisker ends as `lower` / `upper`, and the `outliers` past them.
+Non-finite values are skipped, and the result is `null` when none are
+left.
+
+```ts
+import { boxStats, quantile } from "@cfasim-ui/shared";
+
+boxStats([1, 2, 3, 4, 5, 6, 7, 8, 9, 40]);
+// { lower: 1, q1: 3.25, median: 5.5, q3: 7.75, upper: 9, outliers: [40] }
+
+quantile([1, 2, 3, 4], 0.5); // 2.5
+```
+
+| Option     | Type                                  | Default |
+| ---------- | ------------------------------------- | ------- |
+| `whiskers` | `number \| readonly [number, number]` | `1.5`   |
+| `outliers` | `boolean`                             | `true`  |
+
+A `whiskers` number is a multiple of the interquartile range: each
+whisker reaches the furthest value within that distance of the box
+(Tukey's rule at 1.5). A `[low, high]` pair gives quantiles in 0..1
+instead, so `[0.05, 0.95]` spans the middle 90% and `[0, 1]` the full
+range. `outliers: false` returns no outliers. Quartiles interpolate
+linearly between neighboring values, as NumPy does by default; `quantile`
+exposes the same calculation for any `p`. See the
+[BarChart box plot demo](./charts/bar-chart#box-plots).
+
 ## d3Format / d3TimeFormat
 
 Formatters from [d3-format](https://d3js.org/d3-format) and

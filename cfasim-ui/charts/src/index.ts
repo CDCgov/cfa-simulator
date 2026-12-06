@@ -22,6 +22,7 @@ export { SEQUENTIAL_COLORS, type ColorScale } from "./_shared/colorScale.js";
 export { CATEGORICAL_COLORS } from "./_shared/palette.js";
 export {
   default as BarChart,
+  type BarBoxInput,
   type BarChartData,
   type BarChartXInput,
   type BarPeriod,
@@ -30,6 +31,12 @@ export {
 } from "./BarChart/BarChart.vue";
 // Re-exported so a histogram needs no direct @cfasim-ui/shared dependency.
 export { binValues, type BinOptions, type Bins } from "@cfasim-ui/shared";
+// Likewise for a box plot.
+export {
+  boxStats,
+  type BoxStats,
+  type BoxStatsOptions,
+} from "@cfasim-ui/shared";
 export {
   default as Heatmap,
   type HeatmapProps,

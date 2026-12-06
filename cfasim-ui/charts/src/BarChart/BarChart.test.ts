@@ -573,6 +573,107 @@ describe("BarChart", () => {
     });
   });
 
+  describe("box series", () => {
+    const boxesOf = (wrapper: Wrapper) =>
+      wrapper.findAll('[data-testid="box"]');
+    const rectOf = (boxGroup: ReturnType<Wrapper["find"]>) => {
+      const rect = boxGroup.find('[data-testid="box-rect"]');
+      return {
+        x: Number(rect.attributes("x")),
+        y: Number(rect.attributes("y")),
+        width: Number(rect.attributes("width")),
+        height: Number(rect.attributes("height")),
+      };
+    };
+    const low = { lower: 100, q1: 110, median: 115, q3: 120, upper: 130 };
+    const high = { ...low, median: 118, upper: 140, outliers: [160, 170] };
+
+    it("draws grouped boxes on a fitted value axis with stats in the tooltip and CSV", async () => {
+      const chart = mount(BarChart, {
+        props: {
+          ...baseProps,
+          series: [
+            { box: [low, null], legend: "A" },
+            { box: [high, low], legend: "B" },
+          ],
+          categories: ["North", "South"],
+          tooltipTrigger: "hover",
+          downloadLink: true,
+        },
+        attachTo: document.body,
+      });
+      // The null entry draws nothing; no bars stand in for the boxes.
+      const drawn = boxesOf(chart);
+      expect(drawn).toHaveLength(3);
+      expect(bars(chart)).toHaveLength(0);
+      // Side by side within the first category, like grouped bars.
+      const first = rectOf(drawn[0]);
+      const second = rectOf(drawn[1]);
+      expect(second.x).toBeGreaterThan(first.x + first.width);
+      expect(first.height).toBeGreaterThan(0);
+      expect(drawn[1].findAll('[data-testid="box-outlier"]')).toHaveLength(2);
+      // No zero baseline: the axis fits the boxes.
+      const ticks = chart
+        .findAll('[data-testid="value-tick"]')
+        .map((tick) => Number(tick.text()));
+      expect(Math.min(...ticks)).toBeGreaterThanOrEqual(90);
+
+      await findOverlay(chart).trigger("mousemove", {
+        clientX: 100,
+        clientY: 100,
+      });
+      expect(
+        chart
+          .findAll(".chart-tooltip-row")
+          .map((row) => row.text().replace(/\s+/g, " ")),
+      ).toEqual([
+        "A",
+        "Median115",
+        "Q1–Q3110–120",
+        "Whiskers100–130",
+        "B",
+        "Median118",
+        "Q1–Q3110–120",
+        "Whiskers100–140",
+        "Outliers2",
+      ]);
+      expect(csvHref(chart).split("\n").slice(0, 2)).toEqual([
+        "category,A_lower,A_q1,A_median,A_q3,A_upper,B_lower,B_q1,B_median,B_q3,B_upper",
+        "North,100,110,115,120,130,100,110,118,120,140",
+      ]);
+      chart.unmount();
+    });
+
+    it("keeps the zero baseline beside bars, spans the group when stacked, and follows continuous x", () => {
+      const mixed = mount(BarChart, {
+        props: {
+          ...baseProps,
+          series: [{ data: [120] }, { data: [90] }, { box: [low] }],
+          categories: ["North"],
+          layout: "stacked",
+        },
+      });
+      const ticks = mixed
+        .findAll('[data-testid="value-tick"]')
+        .map((tick) => Number(tick.text()));
+      expect(Math.min(...ticks)).toBe(0);
+      // The bars stack to 210; the box neither stacks nor takes a slot.
+      expect(bars(mixed)).toHaveLength(2);
+      expect(rectOf(boxesOf(mixed)[0]).width).toBeCloseTo(
+        Number(bars(mixed)[0].attributes("width")),
+      );
+
+      const single = mount(BarChart, {
+        props: { ...baseProps, box: [low, high], x: [10, 30] },
+      });
+      const positioned = boxesOf(single).map(rectOf);
+      expect(positioned).toHaveLength(2);
+      expect(positioned[1].x).toBeGreaterThan(
+        positioned[0].x + positioned[0].width,
+      );
+    });
+  });
+
   describe("summary lines, annotations, intervals, zoom, and legend", () => {
     it("plots shared/step-after/NaN-gapped summary lines and vertical/horizontal annotations", async () => {
       const shared = mount(BarChart, {

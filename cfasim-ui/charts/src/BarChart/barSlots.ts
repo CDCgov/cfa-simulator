@@ -129,6 +129,25 @@ export function reindexToSlots(
 }
 
 /**
+ * Per-point items re-laid onto the slots, like `reindexToSlots`: null
+ * where the series has none.
+ */
+export function reindexItemsToSlots<Item>(
+  items: ArrayLike<Item | null | undefined>,
+  x: ChartData,
+  index: Map<number, number>,
+  count: number,
+): (Item | null)[] {
+  const out = new Array<Item | null>(count).fill(null);
+  const n = Math.min(items.length, x.length);
+  for (let i = 0; i < n; i++) {
+    const slot = index.get(Number(x[i]));
+    if (slot !== undefined) out[slot] = items[i] ?? null;
+  }
+  return out;
+}
+
+/**
  * The slot whose span holds `v`, else the one with the nearest center;
  * null with no slots or a non-finite `v`.
  */

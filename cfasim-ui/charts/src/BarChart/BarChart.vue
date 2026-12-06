@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
+import {
+  formatNumber,
+  type BoxStats,
+  type NumberFormat,
+} from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import {
   snap,
@@ -28,6 +32,7 @@ import {
   type ChartInterval,
   type IntervalStyle,
   type ChartTooltipInterval,
+  type CsvSeries,
   ChartAxisLabels,
   ChartTitle,
   ChartZoomControls,
@@ -85,14 +90,28 @@ import {
 } from "../_shared/index.js";
 import {
   buildBarSlots,
+  reindexItemsToSlots,
   reindexToSlots,
   slotIndexAt,
   slotIndexMap,
   type BarPeriod,
   type BarSlots,
 } from "./barSlots.js";
+import {
+  boxGeometry,
+  isDrawableBox,
+  padBoxExtent,
+  visitBoxValues,
+  type BoxGeometry,
+} from "./boxMark.js";
 
 export type { BarPeriod } from "./barSlots.js";
+
+/**
+ * One entry per category of a box series: the summary to draw, or
+ * null / undefined for no box. See `BarSeries.box`.
+ */
+export type BarBoxInput = readonly (BoxStats | null | undefined)[];
 
 export type BarChartData = ChartData;
 
@@ -113,7 +132,21 @@ export interface BarSeries {
   x?: BarChartXInput;
   /** Bar end positions, parallel to `x`. Overrides the chart-level `x2`. */
   x2?: BarChartXInput;
+  /**
+   * Box-and-whisker summaries, one per category, drawn instead of bars:
+   * a box from `q1` to `q3` with a line at the `median`, whiskers out to
+   * `lower` and `upper`, and a dot for each of `outliers`. `boxStats`
+   * builds a summary from raw values. Parallel to `x` on a continuous
+   * axis. Replaces `y`/`data`, `lower` and `upper` on this series, and a
+   * box never stacks: in `stacked` and `overlay` layouts it spans the
+   * whole group.
+   */
+  box?: BarBoxInput;
   color?: string;
+  /**
+   * Fill opacity of each bar (default 1). On a box series, of the box
+   * fill (default 0.25); its outline and median line stay solid.
+   */
   opacity?: number;
   /**
    * CSS `mix-blend-mode` applied to each bar in this series. Lets
@@ -267,6 +300,11 @@ export interface BarChartProps extends ChartCommonProps {
   data?: BarChartData;
   /** Single-series values (alias for `data`). */
   y?: BarChartData;
+  /**
+   * Single-series box plot: one box-and-whisker summary per category.
+   * Wins over `data` / `y`. See `BarSeries.box`.
+   */
+  box?: BarBoxInput;
   /** Multi-series mode. Each series has its own values. */
   series?: BarSeries[];
   /**
@@ -340,7 +378,11 @@ export interface BarChartProps extends ChartCommonProps {
    * tallest renders first, so bars behind remain visible.
    */
   layout?: "grouped" | "stacked" | "overlay";
-  /** Force the value axis to start at this value or lower (default 0). */
+  /**
+   * Force the value axis to start at this value or lower. Default 0, so
+   * bars rest on a zero baseline. A chart whose series are all boxes has
+   * no default: its value axis fits the boxes.
+   */
   valueMin?: number;
   /**
    * Highest value the value axis must include. The axis still extends
@@ -438,7 +480,6 @@ export interface BarChartProps extends ChartCommonProps {
 const props = withDefaults(defineProps<BarChartProps>(), {
   orientation: "vertical",
   layout: "grouped",
-  valueMin: 0,
   barPadding: 0.2,
   groupGap: 1,
   menu: true,
@@ -483,7 +524,9 @@ defineSlots<{
 const EMPTY_DATA: readonly number[] = [];
 
 type ResolvedSeries = {
+  /** Bar values; on a box series, each box's median. */
   data: BarChartData;
+  box?: BarBoxInput;
   color?: string;
   opacity?: number;
   blendMode?: BlendMode;
@@ -496,9 +539,14 @@ type ResolvedSeries = {
   intervalStyle?: IntervalStyle;
 };
 
+function boxMedians(box: BarBoxInput): Float64Array {
+  return Float64Array.from(box, (entry) =>
+    isDrawableBox(entry) ? entry.median : NaN,
+  );
+}
+
 function resolveSeries(s: BarSeries): ResolvedSeries {
-  return {
-    data: s.y ?? s.data ?? EMPTY_DATA,
+  const shared = {
     color: s.color,
     opacity: s.opacity,
     blendMode: s.blendMode,
@@ -506,6 +554,11 @@ function resolveSeries(s: BarSeries): ResolvedSeries {
     showInLegend: s.showInLegend,
     showInTooltip: s.showInTooltip,
     tooltipLabel: s.tooltipLabel,
+  };
+  if (s.box) return { ...shared, data: boxMedians(s.box), box: s.box };
+  return {
+    ...shared,
+    data: s.y ?? s.data ?? EMPTY_DATA,
     lower: s.lower,
     upper: s.upper,
     intervalStyle: s.intervalStyle,
@@ -524,6 +577,10 @@ const inputSeries = computed<
       x: s.x ?? props.x,
       x2: s.x2 ?? props.x2,
     }));
+  if (props.box) {
+    const series = resolveSeries({ box: props.box });
+    return [{ series, x: props.x, x2: props.x2 }];
+  }
   const topY = props.y ?? props.data;
   if (topY) return [{ series: { data: topY }, x: props.x, x2: props.x2 }];
   return [];
@@ -574,6 +631,7 @@ const continuous = computed<{
   const series = inputs.map(({ series: s, x }) => ({
     ...s,
     data: reindexToSlots(s.data, x, index, n),
+    box: s.box && reindexItemsToSlots(s.box, x, index, n),
     lower: s.lower && reindexToSlots(s.lower, x, index, n),
     upper: s.upper && reindexToSlots(s.upper, x, index, n),
   }));
@@ -646,6 +704,16 @@ function onLegendToggle(label: string) {
     toggleLegend(label);
   }
 }
+
+/**
+ * Every series is a box: the value axis fits the boxes instead of
+ * reaching down to a zero baseline.
+ */
+const boxOnly = computed(
+  () =>
+    allSeries.value.length > 0 &&
+    allSeries.value.every((series) => series.box !== undefined),
+);
 
 /** Series still drawn, each with its index into `allSeries`. */
 const visibleSeries = computed(() =>
@@ -944,12 +1012,25 @@ function dataValueExtent(
   const visitPositive = (v: number) => {
     if (v > 0 && v < smallestPositive) smallestPositive = v;
   };
+  const visitBoxValue = (v: number) => {
+    visitPositive(v);
+    if (v < min) min = v;
+    if (v > max) max = v;
+  };
+  for (const { series: s } of visibleSeries.value) {
+    if (!s.box) continue;
+    const last = Math.min(end, s.box.length - 1);
+    for (let i = start; i <= last; i++) {
+      const box = s.box[i];
+      if (isDrawableBox(box)) visitBoxValues(box, visitBoxValue);
+    }
+  }
   if (props.layout === "stacked") {
     for (let i = start; i <= end; i++) {
       let pos = 0;
       let neg = 0;
       for (const { series: s } of visibleSeries.value) {
-        if (i >= s.data.length) continue;
+        if (s.box || i >= s.data.length) continue;
         const v = Number(s.data[i]);
         if (!isFinite(v)) continue;
         visitPositive(v);
@@ -961,6 +1042,7 @@ function dataValueExtent(
     }
   } else {
     for (const { series: s } of visibleSeries.value) {
+      if (s.box) continue;
       const last = Math.min(end, s.data.length - 1);
       for (let i = start; i <= last; i++) {
         const n = Number(s.data[i]);
@@ -1000,10 +1082,14 @@ function dataValueExtent(
   }
   if (!isFinite(min)) min = 0;
   if (!isFinite(max)) max = 0;
+  if (boxOnly.value) {
+    ({ min, max } = padBoxExtent(min, max, props.valueScaleType));
+  }
   // Extend the value axis down to valueMin (default 0) when data sits
   // above it, so bars share a common baseline. On log scales, only
-  // positive valueMin values are honored.
-  const floor = props.valueMin ?? 0;
+  // positive valueMin values are honored. Boxes have no baseline, so a
+  // chart of only boxes has no default floor.
+  const floor = props.valueMin ?? (boxOnly.value ? Infinity : 0);
   if (props.valueScaleType === "log") {
     if (floor > 0 && floor < min) min = floor;
   } else if (floor < min) {
@@ -1280,6 +1366,7 @@ const bars = computed<BarRect[]>(() => {
       let negCursor = 0;
       for (let s = 0; s < k; s++) {
         const { series, index } = seriesList[s];
+        if (series.box) continue;
         const raw = Number(series.data[i] ?? NaN);
         if (!isFinite(raw)) continue;
         const bottom = raw >= 0 ? posCursor : negCursor;
@@ -1304,6 +1391,7 @@ const bars = computed<BarRect[]>(() => {
     } else if (props.layout === "overlay") {
       for (let s = 0; s < k; s++) {
         const { series, index } = seriesList[s];
+        if (series.box) continue;
         const raw = Number(series.data[i] ?? NaN);
         if (!isFinite(raw)) continue;
         out.push(
@@ -1324,6 +1412,7 @@ const bars = computed<BarRect[]>(() => {
     } else {
       for (let s = 0; s < k; s++) {
         const { series, index } = seriesList[s];
+        if (series.box) continue;
         const raw = Number(series.data[i] ?? NaN);
         if (!isFinite(raw)) continue;
         const barStart = groupStart + (k === 1 ? 0 : s * (bw + props.groupGap));
@@ -1342,6 +1431,53 @@ const bars = computed<BarRect[]>(() => {
           ),
         );
       }
+    }
+  }
+  return out;
+});
+
+/** Fill opacity of a box when its series sets no `opacity`. */
+const BOX_FILL_OPACITY = 0.25;
+
+interface BoxMark extends BoxGeometry {
+  color: string;
+  fillOpacity: number;
+  blendMode?: BlendMode;
+  categoryIndex: number;
+  seriesIndex: number;
+}
+
+const boxes = computed<BoxMark[]>(() => {
+  const out: BoxMark[] = [];
+  if (!hasLayout.value) return out;
+  const seriesList = visibleSeries.value;
+  const { start, end } = visibleRange.value;
+  const grouped = props.layout === "grouped";
+  for (let s = 0; s < seriesList.length; s++) {
+    const { series, index } = seriesList[s];
+    if (!series.box) continue;
+    for (let i = start; i <= end; i++) {
+      const box = series.box[i];
+      if (!isDrawableBox(box)) continue;
+      const group = slotGroup(i);
+      // Only a grouped layout has a slot per series.
+      const boxStart = grouped
+        ? group.start + s * (group.bar + props.groupGap)
+        : group.start;
+      out.push({
+        ...boxGeometry({
+          box,
+          start: boxStart,
+          size: grouped ? group.bar : group.width,
+          valuePixel,
+          vertical: isVertical.value,
+        }),
+        color: series.color ?? defaultColor(index),
+        fillOpacity: series.opacity ?? BOX_FILL_OPACITY,
+        blendMode: series.blendMode,
+        categoryIndex: i,
+        seriesIndex: index,
+      });
     }
   }
   return out;
@@ -1785,6 +1921,8 @@ interface InlineLegendItem {
   label: string;
   color: string;
   kind: "bar" | "line";
+  /** Box series only: the box's fill opacity, under a solid outline. */
+  boxFillOpacity?: number;
   dash?: string;
   /** Summary lines only: false for a dots-only (zero-width) line. */
   line?: boolean;
@@ -1799,6 +1937,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
       label: s.legend,
       color: s.color ?? defaultColor(i),
       kind: "bar",
+      boxFillOpacity: s.box ? (s.opacity ?? BOX_FILL_OPACITY) : undefined,
     });
   });
   summaryLinesStyled.value.forEach((line) => {
@@ -1828,15 +1967,37 @@ const inlineLegendLabels = computed(() =>
   inlineLegendItems.value.map((item) => item.label),
 );
 
+const BOX_CSV_STATS = ["lower", "q1", "median", "q3", "upper"] as const;
+
 function toCsv(): string {
   const override = resolveCsvOverride(props.csv);
   if (override !== null) return override;
-  const namedSeries = allSeries.value.map((s) => ({
-    label: s.legend,
-    data: s.data,
-    lower: s.lower,
-    upper: s.upper,
-  }));
+  const namedSeries: CsvSeries[] = [];
+  const seriesCount = allSeries.value.length;
+  allSeries.value.forEach((s, i) => {
+    // Named here, not by `categoricalToCsv`, whose fallback counts columns.
+    const fallbackName = seriesCount === 1 ? "value" : `series_${i}`;
+    const name = s.legend?.trim() || fallbackName;
+    const box = s.box;
+    if (!box) {
+      namedSeries.push({
+        label: name,
+        data: s.data,
+        lower: s.lower,
+        upper: s.upper,
+      });
+      return;
+    }
+    // A box exports a column per statistic; outliers are left out.
+    for (const stat of BOX_CSV_STATS) {
+      namedSeries.push({
+        label: `${name}_${stat}`,
+        data: Float64Array.from(box, (entry) =>
+          isDrawableBox(entry) ? entry[stat] : NaN,
+        ),
+      });
+    }
+  });
   const c = continuous.value;
   if (!c) return categoricalToCsv(categoryLabels.value, namedSeries);
   const ends = c.slots.explicit.some(Boolean)
@@ -2065,6 +2226,17 @@ const hoverSlotProps = computed(() => {
   for (let i = 0; i < series.length; i++) {
     const s = series[i];
     if (s.showInTooltip === false || isHidden(s.legend)) continue;
+    if (s.box) {
+      const box = s.box[idx];
+      values.push({
+        value: Number(s.data[idx] ?? NaN),
+        color: s.color ?? defaultColor(i),
+        seriesIndex: i,
+        label: s.tooltipLabel || s.legend || undefined,
+        box: isDrawableBox(box) ? box : undefined,
+      });
+      continue;
+    }
     const lower = s.lower ? Number(s.lower[idx] ?? NaN) : NaN;
     const upper = s.upper ? Number(s.upper[idx] ?? NaN) : NaN;
     const hasBounds = isFinite(lower) && isFinite(upper);
@@ -2529,6 +2701,10 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
               width="12"
               height="10"
               :fill="item.color"
+              :fill-opacity="item.boxFillOpacity"
+              :stroke="
+                item.boxFillOpacity === undefined ? undefined : item.color
+              "
             />
             <template v-else>
               <line
@@ -2710,6 +2886,47 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
             :fill-opacity="bar.opacity"
             :style="blendStyle(bar.blendMode)"
           />
+          <!-- boxes: whiskers, then the box, its median line and outliers -->
+          <g
+            v-for="(box, i) in boxes"
+            :key="'box' + i"
+            data-testid="box"
+            :data-category="box.categoryIndex"
+            :data-series="box.seriesIndex"
+            class="legend-dim"
+            :opacity="dimForSeries(box.seriesIndex)"
+            :stroke="box.color"
+            :style="blendStyle(box.blendMode)"
+          >
+            <path
+              v-if="box.whiskerPath"
+              data-testid="box-whiskers"
+              :d="box.whiskerPath"
+              fill="none"
+              stroke-width="1.5"
+            />
+            <rect
+              v-bind="box.rect"
+              data-testid="box-rect"
+              :fill="box.color"
+              :fill-opacity="box.fillOpacity"
+              stroke-width="1.5"
+            />
+            <line
+              v-bind="box.median"
+              data-testid="box-median"
+              stroke-width="2.5"
+            />
+            <circle
+              v-for="(outlier, j) in box.outliers"
+              :key="j"
+              data-testid="box-outlier"
+              :cx="outlier.x"
+              :cy="outlier.y"
+              r="2.5"
+              fill="none"
+            />
+          </g>
           <!-- interval whiskers: per-series first, then standalone ones -->
           <ChartIntervals
             v-if="seriesIntervalList.length > 0"

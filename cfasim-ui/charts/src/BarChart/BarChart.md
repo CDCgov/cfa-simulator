@@ -14,6 +14,9 @@ keywords:
     error bars,
     whiskers,
     histogram,
+    box plot,
+    box and whisker,
+    quartiles,
     time series,
     continuous,
     svg,
@@ -21,7 +24,31 @@ keywords:
 ---
 
 <script setup>
-import { binValues } from "@cfasim-ui/charts";
+import { binValues, boxStats } from "@cfasim-ui/charts";
+
+// Peak daily admissions from 30 runs of each scenario, for the box plot demo.
+const peakRuns = {
+  Baseline: [408, 443, 410, 406, 378, 410, 470, 439, 467, 431, 438, 601, 345, 458, 443, 442, 344, 342, 380, 399, 434, 418, 443, 391, 434, 438, 390, 497, 445, 474],
+  Masking: [402, 386, 299, 328, 301, 351, 358, 306, 384, 332, 350, 375, 353, 334, 335, 394, 326, 386, 338, 340, 326, 348, 299, 428, 260, 398, 395, 374, 368, 278],
+  Vaccination: [235, 299, 171, 262, 280, 269, 250, 337, 476, 292, 236, 321, 237, 429, 238, 158, 192, 357, 218, 314, 225, 261, 241, 340, 171, 327, 230, 261, 227, 283],
+  Combined: [166, 105, 178, 163, 192, 202, 293, 226, 246, 194, 200, 212, 213, 219, 170, 173, 232, 232, 232, 177, 188, 157, 241, 136, 174, 155, 166, 208, 160, 194],
+};
+const peakBoxes = Object.values(peakRuns).map((runs) => boxStats(runs));
+
+// Peak admissions by age group, 24 runs per scenario, for the grouped box demo.
+const childRuns = [
+  [51, 65, 71, 57, 50, 61, 66, 72, 51, 50, 68, 66, 76, 71, 61, 60, 85, 59, 55, 52, 63, 63, 59, 61],
+  [50, 54, 57, 50, 34, 54, 37, 47, 36, 48, 42, 50, 74, 48, 55, 37, 46, 53, 47, 51, 49, 40, 53, 42],
+  [48, 31, 40, 35, 42, 31, 42, 34, 44, 39, 36, 30, 40, 38, 46, 32, 39, 39, 37, 36, 36, 31, 28, 32],
+];
+const adultRuns = [
+  [119, 134, 126, 127, 122, 121, 113, 122, 138, 105, 99, 141, 114, 126, 124, 92, 149, 138, 113, 122, 112, 96, 108, 116],
+  [100, 94, 85, 103, 73, 95, 100, 80, 59, 71, 87, 91, 106, 70, 84, 93, 82, 51, 95, 116, 98, 71, 78, 87],
+  [93, 73, 67, 83, 65, 86, 58, 61, 74, 82, 73, 69, 46, 58, 59, 60, 72, 62, 75, 67, 62, 67, 71, 75],
+];
+const centralRange = { whiskers: [0.05, 0.95], outliers: false };
+const childBoxes = childRuns.map((runs) => boxStats(runs, centralRange));
+const adultBoxes = adultRuns.map((runs) => boxStats(runs, centralRange));
 
 // R0 estimates from 60 calibration runs, for the histogram demo.
 const r0Estimates = [2.78, 3.13, 2.8, 2.76, 2.48, 2.8, 3.4, 3.09, 3.37, 3.01, 3.08, 2.98, 2.15, 3.28, 3.13, 3.12, 2.14, 2.12, 2.5, 2.69, 3.04, 2.88, 3.13, 2.61, 3.04, 3.08, 2.6, 3.67, 3.15, 3.44, 2.62, 2.57, 2.75, 2.85, 3.18, 3.01, 2.7, 2.47, 2.67, 3.45, 2.54, 3.01, 3.09, 2.23, 2.92, 3.49, 1.99, 2.76, 2.85, 2.53, 3.12, 2.87, 2.24, 3.27, 3.2, 3.33, 3.55, 3.06, 2.95, 2.32];
@@ -33,7 +60,8 @@ const r0Bins = binValues(r0Estimates, { step: 0.25 });
 A responsive SVG bar chart supporting single, grouped, stacked, and overlay
 series in either vertical (column) or horizontal orientation, on a
 categorical axis or a [continuous one](#continuous-x-axis) (numbers or
-dates, with histogram bins). Shares axis, tooltip, menu, and CSV export
+dates, with histogram bins). A series can also draw
+[box plots](#box-plots) in place of bars. Shares axis, tooltip, menu, and CSV export
 wiring with [`LineChart`](./line-chart).
 
 ## Layouts
@@ -473,6 +501,134 @@ const bins = binValues(r0Estimates, { step: 0.25 });
 Bins computed elsewhere work the same way. From NumPy,
 `counts, edges = np.histogram(values, bins=...)` gives `n + 1` edges for
 `n` bins: pass `x = edges[:-1]`, `x2 = edges[1:]` and `data = counts`.
+
+## Box plots
+
+A box plot summarizes a group of values instead of charting one number:
+a box from the first quartile to the third, a line at the median,
+whiskers reaching out to the rest of the spread, and a dot for each
+outlier past them. Pass `box` one summary per category, and the chart
+draws boxes where it would draw bars.
+
+`boxStats` (exported from `@cfasim-ui/charts` and `@cfasim-ui/shared`)
+builds a summary from raw values. Below, each box covers the peak of 30
+runs of one scenario.
+
+<ComponentDemo>
+  <BarChart
+    :box="peakBoxes"
+    :categories="Object.keys(peakRuns)"
+    :height="260"
+    y-label="Peak daily admissions"
+    tooltip-trigger="hover"
+  />
+
+<template #code>
+
+```vue
+<script setup>
+import { BarChart, boxStats } from "@cfasim-ui/charts";
+
+// Peak daily admissions from 30 runs of each scenario.
+const peakRuns = {
+  Baseline: [408, 443, 410, 406, 378, 410, 470, 439 /* ... */],
+  Masking: [402, 386, 299, 328, 301, 351, 358, 306 /* ... */],
+  Vaccination: [235, 299, 171, 262, 280, 269, 250, 337 /* ... */],
+  Combined: [166, 105, 178, 163, 192, 202, 293, 226 /* ... */],
+};
+
+const boxes = Object.values(peakRuns).map((runs) => boxStats(runs));
+// boxes[0] = { lower: 342, q1: 400.75, median: 434, q3: 443,
+//              upper: 497, outliers: [601] }
+</script>
+
+<BarChart
+  :box="boxes"
+  :categories="Object.keys(peakRuns)"
+  :height="260"
+  y-label="Peak daily admissions"
+  tooltip-trigger="hover"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+A summary is a plain `{ lower, q1, median, q3, upper, outliers? }`
+object, where `lower` and `upper` are the whisker ends, so quantiles
+computed elsewhere (in the model, or with `np.quantile`) can be passed
+directly. A `null` entry leaves its category empty.
+
+By default the whiskers follow Tukey's rule: each reaches the furthest
+value within 1.5 times the interquartile range of the box, and anything
+past that is an outlier. The `whiskers` option of `boxStats` changes
+that: another number is a different multiple of the interquartile range,
+and a `[low, high]` pair puts the whiskers at those quantiles, so
+`[0.05, 0.95]` spans the middle 90% of the values and `[0, 1]` their full
+range. `outliers: false` leaves the dots out, which suits quantile
+whiskers over many runs.
+
+### Grouped boxes
+
+A series takes `box` in place of `data`, so several box series group
+within each category the way bars do, with the same legend, `color`,
+`orientation`, legend toggling and continuous `x` axis. `opacity` sets
+the box fill (0.25 by default) under a solid outline.
+
+<ComponentDemo>
+  <BarChart
+    :series="[
+      { box: childBoxes, legend: 'Children' },
+      { box: adultBoxes, legend: 'Adults' },
+    ]"
+    :categories="['Baseline', 'Masking', 'Vaccination']"
+    orientation="horizontal"
+    :height="280"
+    x-label="Peak daily admissions"
+    tooltip-trigger="hover"
+  />
+
+<template #code>
+
+```vue
+<script setup>
+import { BarChart, boxStats } from "@cfasim-ui/charts";
+
+// One array of runs per scenario, for each age group.
+const childRuns = [/* ... */];
+const adultRuns = [/* ... */];
+
+// Whiskers at the 5th and 95th percentiles, no outlier dots.
+const options = { whiskers: [0.05, 0.95], outliers: false };
+const childBoxes = childRuns.map((runs) => boxStats(runs, options));
+const adultBoxes = adultRuns.map((runs) => boxStats(runs, options));
+</script>
+
+<BarChart
+  :series="[
+    { box: childBoxes, legend: 'Children' },
+    { box: adultBoxes, legend: 'Adults' },
+  ]"
+  :categories="['Baseline', 'Masking', 'Vaccination']"
+  orientation="horizontal"
+  :height="280"
+  x-label="Peak daily admissions"
+  tooltip-trigger="hover"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+A chart of only boxes has no zero baseline: its value axis fits the
+boxes, since a box shows where values fall and not an amount measured
+from zero. Set `value-min` (for example `:value-min="0"`) to extend it.
+Beside bar series the usual zero baseline applies. A box never stacks:
+in `stacked` and `overlay` layouts it spans its whole category group.
+
+The tooltip lists each box's median, quartiles, whiskers and outlier
+count (its slot `values` carry the summary as `box`), and the CSV export
+has `_lower`, `_q1`, `_median`, `_q3` and `_upper` columns per series.
 
 ## Axes and labels
 

@@ -4,7 +4,7 @@
  * intersection (e.g. `defineProps<ChartCommonProps & MyExtraProps>()`).
  */
 
-import type { NumberFormat } from "@cfasim-ui/shared";
+import type { BoxStats, NumberFormat } from "@cfasim-ui/shared";
 import type { ChartAnnotation } from "./annotations.js";
 import type { LineCurve } from "./curve.js";
 import type { DashPattern, DotShape } from "./lineMark.js";
@@ -397,6 +397,11 @@ export interface ChartTooltipValue {
   upper?: number;
   /** The series' `colorValue` at this point (LineChart `colorScale`). */
   colorValue?: number;
+  /**
+   * The series' box-and-whisker summary at this point (BarChart `box`
+   * series); `value` is then its median.
+   */
+  box?: BoxStats;
 }
 
 /** One top-level interval sitting at the hovered position. */
