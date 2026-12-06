@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.2] - 2026-12-06
+
+### Features
+
+- **charts:** Add box plots to BarChart
+- **charts:** Add dot shapes and translate Vega-Lite shape
+
 ## [0.17.1] - 2026-12-05
 
 ### Features
