@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.3] - 2026-12-07
+
+### Features
+
+- **charts:** Set export size and export from the fullscreen view
+- **components:** Add NumberInput bands with a per-handle band tooltip
+
 ## [0.17.2] - 2026-12-06
 
 ### Features
