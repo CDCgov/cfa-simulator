@@ -266,6 +266,51 @@ describe("NumberInput", () => {
     ]);
   });
 
+  it("lays out bands, drops the default fill, and names each handle's band", async () => {
+    const wrapper = mount(NumberInput, {
+      props: {
+        range: [20, 50] as NumberRange,
+        label: "Effect",
+        min: 0,
+        max: 100,
+        bands: [
+          { to: 50, label: "Low" },
+          { to: 40, label: "Out of order" },
+          { to: 80, label: "High", color: "red" },
+        ],
+      },
+    });
+    const valueTexts = () =>
+      wrapper
+        .findAll(".slider-thumb")
+        .map((thumb) => thumb.attributes("aria-valuetext"));
+
+    // Inner edges follow the handle's inset scale (half a handle at either
+    // end, none at the middle). The out-of-order band is dropped, and the
+    // stretch past the last band is drawn too, unnamed.
+    const bands = wrapper
+      .findAll(".slider-band")
+      .map((band) => band.element as HTMLElement);
+    expect(bands.map((band) => [band.style.left, band.style.right])).toEqual([
+      ["0px", "calc(50% + 0em + 1px)"],
+      ["calc(50% + 0em + 1px)", "calc(20% + 0.3em + 1px)"],
+      ["calc(80% + -0.3em + 1px)", "0px"],
+    ]);
+    expect(bands[1].style.getPropertyValue("--band-color")).toBe("red");
+    expect(wrapper.find(".slider-range").exists()).toBe(false);
+
+    // `to` is inclusive, so 50 is still in the first band.
+    expect(valueTexts()).toEqual(["20, Low", "50, Low"]);
+    expect(
+      wrapper.findAll(".slider-band-tip").map((tip) => tip.text()),
+    ).toEqual(["Low", "Low"]);
+
+    await wrapper.setProps({ range: [51, 90], bar: "range" });
+    expect(valueTexts()).toEqual(["51, High", undefined]);
+    expect(wrapper.findAll(".slider-band-tip")).toHaveLength(1);
+    expect(wrapper.find(".slider-range").exists()).toBe(true);
+  });
+
   it("snaps drags onto the step grid and jumps disabledRanges on keyboard step", async () => {
     const commits: NumberRange[] = [];
     const wrapper = mount(NumberInput, {

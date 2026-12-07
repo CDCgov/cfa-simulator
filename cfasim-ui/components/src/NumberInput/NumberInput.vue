@@ -22,6 +22,19 @@ import "../_internal/input.css";
 
 export type NumberRange = [number, number];
 
+// A named stretch of the slider track, e.g. "Low" up to 33%.
+export interface NumberBand {
+  // Upper edge in model units, inclusive. Bands are laid end to end from the
+  // track's min, each starting where the one before ends. Without `to`, a
+  // band runs to the track's max.
+  to?: number;
+  // Shown in a tooltip under a handle that sits in the band, and announced
+  // after the handle's value.
+  label?: string;
+  // Any CSS color. Defaults to a ramp of --color-primary, lightest first.
+  color?: string;
+}
+
 // The default `v-model` is always a scalar number. For range mode, bind
 // `v-model:range` (a tuple) and/or the split `v-model:lower`/`v-model:upper`.
 // Mode is auto-detected from which v-model bindings the parent provides;
@@ -46,7 +59,11 @@ interface Props extends FieldProps {
   // handles (min to the handle in single mode); "segments" paints one band
   // per handle — min to the first, first to the second, and so on, leaving
   // the track past the last handle empty; "none" paints no fill at all.
+  // With `bands` the default is "none", since a fill would cover them.
   bar?: "range" | "segments" | "none";
+  // Fixed bands painted on the track, such as low / typical / high. They
+  // don't restrict the handles. Each handle names the band it is in.
+  bands?: NumberBand[];
   // Per-segment colors for `bar="segments"`, cycled if shorter than the
   // segment count. Defaults to a ramp of --color-primary.
   segmentColors?: string[];
@@ -512,8 +529,12 @@ function commit() {
 // `update:modelValue` for one key press, so both must see the same origin.
 let keyOrigin: number[] | null = null;
 
-function onSliderKeydown() {
+function onSliderKeydown(e: KeyboardEvent) {
   keyOrigin = [...sliderArrayLocal.value];
+  // Escape dismisses a band tooltip; any other key brings it back.
+  if (interaction.value !== "drag") {
+    interaction.value = e.key === "Escape" ? "quiet" : undefined;
+  }
 }
 
 function snapSliderArray(v: number[]): number[] {
@@ -570,6 +591,8 @@ function thumbAriaLabel(i: number): string | undefined {
 // announces what's actually on screen.
 function thumbValueText(v: number): string | undefined {
   const text = formatSliderValue(v);
+  const band = bandLabel(v);
+  if (band) return `${text}, ${band}`;
   return text === String(v) ? undefined : text;
 }
 
@@ -584,7 +607,9 @@ function handleIsInvalid(i: number): true | undefined {
 // pattern), so it needs its own name.
 const isMultiHandle = computed(() => sliderArrayLocal.value.length > 1);
 
-const barMode = computed(() => props.bar ?? "range");
+const barMode = computed(
+  () => props.bar ?? (props.bands?.length ? "none" : "range"),
+);
 
 function segmentColor(i: number, count: number): string {
   const custom = props.segmentColors;
@@ -621,6 +646,64 @@ const segments = computed(() => {
     };
   });
 });
+
+// Lightest first, so a darker band reads as more.
+function bandColor(i: number, count: number): string {
+  if (count <= 1) return "var(--color-primary)";
+  const weight = Math.round(30 + (i * 70) / (count - 1));
+  return `color-mix(in srgb, var(--color-primary) ${weight}%, var(--color-bg-3))`;
+}
+
+const BAND_GAP_PX = 2;
+
+// Where a handle at `v` is centered, as an offset from one end of the track.
+// reka keeps handles inside the track, so the center is inset from the plain
+// percentage by up to half a handle (1em wide) at either end. Band edges sit
+// on the same scale, or a handle would name one band while over another.
+function bandEdge(v: number, from: "left" | "right"): string {
+  const percent = trackPercent(v);
+  const fromLeft = from === "left";
+  const inset = roundToDecimals(
+    (fromLeft ? 50 - percent : percent - 50) / 100,
+    4,
+  );
+  return `calc(${fromLeft ? percent : 100 - percent}% + ${inset}em + ${BAND_GAP_PX / 2}px)`;
+}
+
+// `bands` laid end to end across the track, with a gap at each boundary.
+// A band that ends at or before the one ahead of it has nothing to cover and
+// is dropped. A stretch left after the last band gets the plain track color.
+const trackBands = computed(() => {
+  const bands = props.bands ?? [];
+  const max = sliderMax.value;
+  if (bands.length === 0 || !(max - sliderMin.value > 0)) return [];
+  const spans: { start: number; end: number; label?: string; color: string }[] =
+    [];
+  let start = sliderMin.value;
+  for (const [i, band] of bands.entries()) {
+    const end = Math.min(max, band.to ?? max);
+    if (!(end > start)) continue;
+    const color = band.color ?? bandColor(i, bands.length);
+    spans.push({ start, end, label: band.label, color });
+    start = end;
+  }
+  if (start < max) {
+    spans.push({ start, end: max, color: "var(--color-bg-3)" });
+  }
+  return spans.map((span, i) => ({
+    ...span,
+    left: i === 0 ? "0px" : bandEdge(span.start, "left"),
+    right: i === spans.length - 1 ? "0px" : bandEdge(span.end, "right"),
+  }));
+});
+
+function bandLabel(v: number): string | undefined {
+  // A handle past the max is drawn at the max. The slack is for values that
+  // float arithmetic leaves a hair past an edge.
+  const drawn = Math.min(v, sliderMax.value);
+  const slack = sliderStep.value * 1e-6;
+  return trackBands.value.find((band) => drawn <= band.end + slack)?.label;
+}
 
 // Cuts the blocked stretches out of the track, range fill included, so they
 // read as gaps.
@@ -672,7 +755,13 @@ watch([ariaBounds, () => sliderArrayLocal.value.length], applyAriaBounds, {
 // row count is frozen, so the track never moves under the pointer; a label
 // that needs a new row overlaps until the release.
 let labelRows = 0;
-let pointerDragging = false;
+
+// "drag" during a press or drag. "quiet" once the pointer is released or
+// Escape is pressed: a focused handle then keeps its band tooltip hidden.
+// Undefined after any other key press, when :focus-visible decides. The
+// tooltip cannot rely on :focus-visible alone, because reka focuses a
+// pressed handle from script, which can match it just as the keyboard does.
+const interaction = ref<"drag" | "quiet">();
 const LABEL_ROW_GAP_PX = 2;
 
 function layoutLabels() {
@@ -681,20 +770,26 @@ function layoutLabels() {
   // All reads before any writes, so a drag costs one layout.
   const box = container.getBoundingClientRect();
   const items: { el: HTMLElement; center: number; width: number }[] = [];
+  const tips: { el: HTMLElement; dx: number }[] = [];
   container.querySelectorAll<HTMLElement>(".slider-thumb").forEach((thumb) => {
     const el = thumb.querySelector<HTMLElement>(".slider-current");
     if (!el) return;
     observeLabelSize(thumb);
     const r = thumb.getBoundingClientRect();
-    items.push({
-      el,
-      center: r.left + r.width / 2 - box.left,
-      width: el.getBoundingClientRect().width,
-    });
+    const center = r.left + r.width / 2 - box.left;
+    items.push({ el, center, width: el.getBoundingClientRect().width });
+    // A band tooltip is centered under its thumb, shifted only as far as it
+    // takes to stay inside the container.
+    const tip = thumb.querySelector<HTMLElement>(".slider-band-tip");
+    if (!tip) return;
+    const width = tip.getBoundingClientRect().width;
+    const centered = center - width / 2;
+    const left = Math.max(0, Math.min(box.width - width, centered));
+    tips.push({ el: tip, dx: left - centered });
   });
   const rowHeight = items[0]?.el.offsetHeight ?? 0;
   const placements = layoutSliderLabels(items, box.width, {
-    maxRows: pointerDragging ? labelRows + 1 : undefined,
+    maxRows: interaction.value === "drag" ? labelRows + 1 : undefined,
   });
   let rows = 0;
   items.forEach(({ el, center, width }, i) => {
@@ -703,7 +798,8 @@ function layoutLabels() {
     el.style.setProperty("--label-row", String(row));
     rows = Math.max(rows, row);
   });
-  if (!pointerDragging) labelRows = rows;
+  for (const { el, dx } of tips) el.style.setProperty("--tip-dx", `${dx}px`);
+  if (interaction.value !== "drag") labelRows = rows;
   container.style.setProperty(
     "--label-extra",
     `${labelRows * (rowHeight + LABEL_ROW_GAP_PX)}px`,
@@ -712,16 +808,27 @@ function layoutLabels() {
 
 function onSliderPointerdown(e: PointerEvent) {
   keyOrigin = null;
-  if (e.button !== 0) return;
-  pointerDragging = true;
+  if (e.button !== 0) {
+    // reka moves and focuses the nearest handle on any button, but only the
+    // primary one starts a drag here.
+    if (interaction.value !== "drag") interaction.value = "quiet";
+    return;
+  }
+  interaction.value = "drag";
   window.addEventListener("pointerup", onLabelDragEnd);
   window.addEventListener("pointercancel", onLabelDragEnd);
 }
 
 function stopLabelDrag() {
-  pointerDragging = false;
+  if (interaction.value === "drag") interaction.value = "quiet";
   window.removeEventListener("pointerup", onLabelDragEnd);
   window.removeEventListener("pointercancel", onLabelDragEnd);
+}
+
+// Tab is pressed on the element focus leaves, so a handle reached with it
+// only sees the key being released.
+function onSliderTabKeyup() {
+  if (interaction.value === "quiet") interaction.value = undefined;
 }
 
 function onLabelDragEnd() {
@@ -768,6 +875,7 @@ watch(
     sliderMin.value,
     sliderMax.value,
     ...sliderArrayLocal.value.map((v) => formatSliderValue(v)),
+    ...sliderArrayLocal.value.map((v) => bandLabel(v)),
   ],
   layoutLabels,
   { flush: "post" },
@@ -843,6 +951,8 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
       v-if="isSlider"
       ref="sliderContainer"
       class="slider-container"
+      :data-interaction="interaction"
+      @keyup.tab="onSliderTabKeyup"
       @keydown.capture="onSliderKeydown"
       @pointerdown.capture="onSliderPointerdown"
     >
@@ -860,8 +970,22 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
         <SliderTrack
           class="slider-track"
           :style="trackMask"
-          :class="{ 'slider-track-segmented': barMode === 'segments' }"
+          :class="{
+            'slider-track-segmented': barMode === 'segments',
+            'slider-track-banded': trackBands.length > 0,
+          }"
         >
+          <span
+            v-for="(band, i) in trackBands"
+            :key="`band-${i}`"
+            class="slider-band"
+            aria-hidden="true"
+            :style="{
+              left: band.left,
+              right: band.right,
+              '--band-color': band.color,
+            }"
+          />
           <SliderRange v-if="barMode === 'range'" class="slider-range" />
           <span
             v-for="(segment, i) in barMode === 'segments' ? segments : []"
@@ -886,7 +1010,10 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
           v-for="(v, i) in sliderArrayLocal"
           :key="i"
           class="slider-thumb"
-          :class="{ 'slider-thumb-custom': handleColors?.length }"
+          :class="{
+            'slider-thumb-custom': handleColors?.length,
+            'slider-thumb-banded': bandLabel(v),
+          }"
           :style="handleStyle(i)"
           :aria-label="thumbAriaLabel(i)"
           :aria-valuetext="thumbValueText(v)"
@@ -895,6 +1022,10 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
         >
           <span class="slider-current">
             {{ formatSliderValue(v) }}
+          </span>
+          <!-- aria-valuetext already carries the band name. -->
+          <span v-if="bandLabel(v)" class="slider-band-tip" aria-hidden="true">
+            {{ bandLabel(v) }}
           </span>
         </SliderThumb>
       </SliderRoot>
@@ -1009,6 +1140,20 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
   background-color: var(--segment-color, var(--color-primary));
 }
 
+/* The gaps between bands show what is behind the slider, not the track. */
+.slider-track-banded {
+  height: 5px;
+  background-color: transparent;
+  overflow: hidden;
+}
+
+.slider-band {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background-color: var(--band-color);
+}
+
 /* Windows High Contrast forces every background to the system palette, so
    the shade ramp collapses to one block — keep the divisions as hairlines. */
 @media (forced-colors: active) {
@@ -1019,6 +1164,10 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
 
   .slider-range {
     background-color: Highlight;
+  }
+
+  .slider-band {
+    background-color: GrayText;
   }
 
   .slider-blocked {
@@ -1055,6 +1204,59 @@ function onArrowStep(event: KeyboardEvent, direction: 1 | -1) {
 .slider-thumb:focus-visible {
   outline: none;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--handle-fill) 25%, transparent);
+}
+
+/* Names the band under the handle: hidden, not removed, so layoutLabels()
+   can measure it and set --tip-dx. Styled like the Hint tooltip. */
+.slider-band-tip {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translate(calc(-50% + var(--tip-dx, 0px)), 9px);
+  padding: 0.35em 0.6em;
+  font-size: var(--font-size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--color-bg-0);
+  background-color: var(--color-text);
+  /* Invisible until forced colors paints it. */
+  border: 1px solid transparent;
+  border-radius: 0.25em;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.slider-band-tip::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: calc(50% - var(--tip-dx, 0px));
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-width: 0;
+  border-bottom-color: var(--color-text);
+}
+
+/* Shown on a hovered, dragged or keyboard-focused handle. During a drag the
+   focused handle is the dragged one and hover is ignored: a press on the
+   track drags the nearest handle without the pointer on it, and a handle
+   dragged past another swaps places with it, leaving hover on the other. */
+.slider-container:not([data-interaction="drag"])
+  .slider-thumb:hover
+  .slider-band-tip,
+.slider-container[data-interaction="drag"] .slider-thumb:focus .slider-band-tip,
+.slider-container:not([data-interaction])
+  .slider-thumb:focus-visible
+  .slider-band-tip {
+  visibility: visible;
+}
+
+/* The thumb is its own stacking context, so it is what has to rise for the
+   tooltip to clear whatever follows the slider. */
+.slider-thumb-banded:hover,
+.slider-thumb-banded:focus {
+  z-index: 1;
 }
 
 .slider-labels {

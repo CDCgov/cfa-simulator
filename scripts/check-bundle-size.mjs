@@ -126,7 +126,7 @@ const CSS_LIMITS = [
   {
     name: "@cfasim-ui/components CSS",
     path: "cfasim-ui/components/dist/index.css",
-    limit: 46 * KB,
+    limit: 47 * KB,
   },
   {
     name: "@cfasim-ui/charts CSS",

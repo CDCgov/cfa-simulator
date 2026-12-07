@@ -113,3 +113,95 @@ test("crowded handle labels stay inside the field without overlapping", async ({
   await page.mouse.up();
   await checkLayout();
 });
+
+test("band tooltip follows the handle and stays inside the field", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/components/number-input#bands");
+  const slider = field(page, "Effectiveness");
+  const thumb = slider.getByRole("slider");
+  const tip = slider.locator(".slider-band-tip");
+  await expect(thumb).toHaveAttribute("aria-valuetext", "65%, Typical");
+  await expect(tip).toBeHidden();
+
+  await scrollIntoSettledView(thumb);
+  const thumbBox = (await thumb.boundingBox())!;
+  await page.mouse.move(
+    thumbBox.x + thumbBox.width / 2,
+    thumbBox.y + thumbBox.height / 2,
+  );
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText("Typical");
+
+  // A press on the track, away from the handle, drags the handle without
+  // ever hovering it. The tooltip still sits under the handle.
+  const trackBox = (await slider.locator(".slider-track").boundingBox())!;
+  await page.mouse.move(trackBox.x + trackBox.width * 0.8, trackBox.y + 2);
+  await expect(tip).toBeHidden();
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + trackBox.width * 0.9, trackBox.y + 40, {
+    steps: 5,
+  });
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText("High");
+  const dragged = (await thumb.boundingBox())!;
+  const draggedTip = (await tip.boundingBox())!;
+  expect(
+    Math.abs(
+      draggedTip.x + draggedTip.width / 2 - (dragged.x + dragged.width / 2),
+    ),
+  ).toBeLessThanOrEqual(1);
+  expect(draggedTip.y).toBeGreaterThanOrEqual(dragged.y + dragged.height);
+  await page.mouse.up();
+  await expect(tip).toBeHidden();
+
+  // At the end of the track a centered tooltip would overhang the field.
+  await page.keyboard.press("End");
+  await expect(thumb).toHaveAttribute("aria-valuetext", "100%, High");
+  await expect(tip).toBeVisible();
+  const containerBox = (await slider
+    .locator(".slider-container")
+    .boundingBox())!;
+  const endTip = (await tip.boundingBox())!;
+  expect(endTip.x + endTip.width).toBeLessThanOrEqual(
+    containerBox.x + containerBox.width + 0.5,
+  );
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+});
+
+test("band edges line up with the handle, and Tab shows the tooltip", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/components/number-input#bands");
+  const range = field(page, "Dose effect");
+  const thumbs = range.getByRole("slider");
+  const tips = range.locator(".slider-band-tip");
+
+  // A handle on a band's upper edge is centered on that edge, not past it.
+  await thumbs.first().focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await expect(thumbs.first()).toHaveAttribute("aria-valuetext", "25, Mild");
+  const handle = (await thumbs.first().boundingBox())!;
+  const band = (await range.locator(".slider-band").first().boundingBox())!;
+  expect(
+    Math.abs(handle.x + handle.width / 2 - (band.x + band.width)),
+  ).toBeLessThanOrEqual(1.5);
+
+  // After a mouse drag the focused handle keeps its tooltip hidden.
+  await scrollIntoSettledView(thumbs.first());
+  const lower = (await thumbs.first().boundingBox())!;
+  await page.mouse.move(lower.x + lower.width / 2, lower.y + lower.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lower.x - 20, lower.y + 40, { steps: 3 });
+  await page.mouse.up();
+  await expect(tips.first()).toBeHidden();
+
+  // Tabbing back in from the other handle brings it back, on that handle
+  // alone.
+  await thumbs.nth(1).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(thumbs.first()).toBeFocused();
+  await expect(tips.first()).toBeVisible();
+  await expect(tips.nth(1)).toBeHidden();
+});

@@ -20,6 +20,8 @@ const cutpoints = ref([10, 40, 75])
 const tiers = ref([25, 50, 80])
 const barSegments = ref([20, 45, 70])
 const barNone = ref(60)
+const effectiveness = ref(0.65)
+const doseEffect = ref([20, 60])
 const seasonWindow = ref([30, 70])
 const dayMs = 24 * 60 * 60 * 1000
 const dateStart = Date.UTC(2024, 0, 1)
@@ -468,6 +470,91 @@ const tiers = ref([25, 50, 80]);
 `bar` works in every mode, so a plain `slider` or a two-handle range can use
 `"none"` or `"segments"` too.
 
+### Bands
+
+`bands` paints fixed, named stretches on the track, such as low / typical /
+high. Each band has an inclusive upper edge `to`, in the same units as the
+value, and starts where the band before it ends; leave `to` off the last one
+to run it to the maximum. List them in ascending order: a band that ends at
+or before the one ahead of it is dropped. Bands don't restrict the handles. Instead, each
+handle shows the `label` of the band it is in, in a tooltip under the handle
+while it is hovered, dragged or focused with the keyboard.
+
+<ComponentDemo>
+  <div style="width: 300px">
+    <NumberInput
+      v-model="effectiveness"
+      label="Effectiveness"
+      slider
+      percent
+      live
+      :bands="[
+        { to: 1 / 3, label: 'Low' },
+        { to: 2 / 3, label: 'Typical' },
+        { label: 'High' },
+      ]"
+    />
+    <NumberInput
+      v-model:range="doseEffect"
+      label="Dose effect"
+      :min="0"
+      :max="100"
+      number-type="integer"
+      :bands="[
+        { to: 25, label: 'Mild', color: 'var(--color-success)' },
+        { to: 75, label: 'Moderate', color: 'var(--color-warning)' },
+        { label: 'Severe', color: 'var(--color-error)' },
+      ]"
+    />
+  </div>
+
+<template #code>
+
+```vue
+<script setup>
+import { ref } from "vue";
+const effectiveness = ref(0.65);
+const doseEffect = ref([20, 60]);
+</script>
+
+<NumberInput
+  v-model="effectiveness"
+  label="Effectiveness"
+  slider
+  percent
+  live
+  :bands="[
+    { to: 1 / 3, label: 'Low' },
+    { to: 2 / 3, label: 'Typical' },
+    { label: 'High' },
+  ]"
+/>
+<NumberInput
+  v-model:range="doseEffect"
+  label="Dose effect"
+  :min="0"
+  :max="100"
+  number-type="integer"
+  :bands="[
+    { to: 25, label: 'Mild', color: 'var(--color-success)' },
+    { to: 75, label: 'Moderate', color: 'var(--color-warning)' },
+    { label: 'Severe', color: 'var(--color-error)' },
+  ]"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+Bands default to a ramp of `--color-primary`, lightest first; set `color` on
+a band to paint it yourself. A banded track takes no fill unless you pass
+`bar`, since a fill would cover the bands. If the last band stops short of
+the maximum, the rest of the track stays plain and has no label.
+
+The tooltip is drawn in place below the handle, not in a portal, so an
+ancestor with `overflow: hidden` (an [`Expander`](./expander), for one) cuts
+it off when the slider is the last thing inside.
+
 ### Disabled ranges
 
 `disabled-ranges` removes stretches of the track that handles can't land in.
@@ -522,6 +609,11 @@ falls back to `aria-label`.
 `2024-03-01` rather than an epoch. Validation errors are announced with
 `role="alert"` and referenced by `aria-describedby` on every handle, with
 `aria-invalid` on the one that is out of range.
+
+With `bands`, the band's label follows the value in `aria-valuetext`
+(`65%, Typical`), so the name does not depend on seeing the tooltip or the
+band colors. <kbd>Escape</kbd> hides the tooltip of a focused handle until
+the next key press.
 
 Segment bands are `aria-hidden` decoration: the handles carry the
 information, and each boundary is marked by a high-contrast thumb. The
