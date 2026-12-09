@@ -3,6 +3,7 @@ import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
+import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   formatTick,
@@ -506,6 +507,12 @@ const effectiveChartPadding = computed<ChartPadding>(() => {
 
 // --- Foundation ------------------------------------------------------------
 
+// `showTitle` and `showLegend` can keep either off the chart on the page.
+const partVisibility = useChartPartVisibility();
+const titleShown = partVisibility.shown(() => props.showTitle);
+const legendShown = partVisibility.shown(() => props.showLegend);
+const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+
 const {
   containerRef,
   widthProbeRef,
@@ -541,7 +548,7 @@ const {
   width: () => props.width,
   minWidth: () => minChartWidth.value,
   height: () => props.height ?? autoHeight.value,
-  title: () => props.title,
+  title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
@@ -555,7 +562,11 @@ const {
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
   fullscreen: () => props.fullscreen,
-  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
+  onFullscreenChange: (expanded) => {
+    partVisibility.expanded.value = expanded;
+    emit("update:fullscreen", expanded);
+  },
+  prepareExport: partVisibility.showForExport,
   chartPadding: () => effectiveChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -618,7 +629,7 @@ function legendTextWidth(text: string): number {
 
 const scaleLegend = computed<ColorScaleLegendLayout | null>(() => {
   const scale = colorScaleResolved.value;
-  if (!scale?.legend) return null;
+  if (!scale?.legend || !legendShown.value) return null;
   const domain = scale.domain;
   return layoutColorScaleLegend(
     scale.label,
@@ -1247,7 +1258,7 @@ function toCsv(): string {
               </linearGradient>
             </defs>
             <ChartTitle
-              :title="title"
+              :title="shownTitle"
               :title-style="chartTitleStyle"
               :bounds="bounds"
             />

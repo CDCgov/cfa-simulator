@@ -119,6 +119,7 @@ export type {
   PointContext,
 } from "./_shared/chartProps.js";
 export type { DashPattern, DotShape } from "./_shared/lineMark.js";
+export type { ChartPartVisibility } from "./_shared/useChartPartVisibility.js";
 export type { LineCurve } from "./_shared/curve.js";
 export {
   canCopyToClipboard,

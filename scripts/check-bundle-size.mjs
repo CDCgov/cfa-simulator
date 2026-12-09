@@ -94,7 +94,7 @@ const SCENARIOS = [
     name: "charts: Heatmap only",
     pkg: "@cfasim-ui/charts",
     imports: ["Heatmap"],
-    limit: 22 * KB,
+    limit: 23 * KB,
     lazyChunks: 0,
   },
   {
@@ -116,7 +116,7 @@ const SCENARIOS = [
     name: "charts: everything",
     pkg: "@cfasim-ui/charts",
     imports: "*",
-    limit: 130 * KB,
+    limit: 131 * KB,
     lazyChunks: 0,
   },
 ];

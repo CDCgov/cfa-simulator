@@ -66,6 +66,12 @@ export interface ExportMenuSource {
   /** Passed to every svg export, e.g. to `compose` a map's labels in. */
   exportOptions?: () => SvgExportOptions;
   /**
+   * Readies the chart for an svg export (`useChartPartVisibility().showForExport`)
+   * and resolves with what undoes it, or returns nothing when the chart is
+   * ready as it is.
+   */
+  prepare?: () => Promise<() => void> | undefined;
+  /**
    * A canvas-rendered chart: its PNG items read the canvas (already sized
    * at devicePixelRatio) and it has no SVG to offer, so the SVG items are
    * left out.
@@ -91,6 +97,21 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
     const exportOptions = source.exportOptions?.();
     return exportOptions ? [exportOptions] : [];
   };
+  // The export reads the svg in the same task `prepare` resolves in, and
+  // the chart is put back straight after.
+  const withSvg = (run: (el: SVGSVGElement) => void) => () => {
+    const act = (restore?: () => void) => {
+      try {
+        const el = svg();
+        if (el) run(el);
+      } finally {
+        restore?.();
+      }
+    };
+    const ready = source.prepare?.();
+    if (ready) void ready.then(act);
+    else act();
+  };
   const items: ChartMenuItem[] = [];
   if (show("save-png")) {
     items.push({
@@ -98,7 +119,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       icon: "image",
       action: canvas
         ? withElement(canvas, (el) => void saveCanvasPng(el, filename))
-        : withElement(svg, (el) => void savePng(el, filename, ...options())),
+        : withSvg((el) => void savePng(el, filename, ...options())),
     });
   }
   if (show("copy-png")) {
@@ -109,10 +130,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       needsClipboard: true,
       action: canvas
         ? withElement(canvas, (el) => void copy(() => copyCanvasPng(el), what))
-        : withElement(
-            svg,
-            (el) => void copy(() => copyPng(el, ...options()), what),
-          ),
+        : withSvg((el) => void copy(() => copyPng(el, ...options()), what)),
     });
   }
   if (canvas) return items;
@@ -120,7 +138,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
     items.push({
       label: "Save SVG",
       icon: "vector",
-      action: withElement(svg, (el) => saveSvg(el, filename, ...options())),
+      action: withSvg((el) => saveSvg(el, filename, ...options())),
     });
   }
   if (show("copy-svg")) {
@@ -128,8 +146,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       label: "Copy SVG",
       icon: "copy",
       needsClipboard: true,
-      action: withElement(
-        svg,
+      action: withSvg(
         (el) => void copy(() => copySvg(el, ...options()), `${subject} SVG`),
       ),
     });
@@ -164,6 +181,8 @@ export interface ChartMenuOptions {
   onFullscreenChange?: (expanded: boolean) => void;
   /** Forwarded to `useChartFullscreen`: see its `skipEscape` option. */
   skipEscape?: (event: KeyboardEvent) => boolean;
+  /** Forwarded to `exportMenuItems`: see `ExportMenuSource.prepare`. */
+  prepareExport?: () => Promise<() => void> | undefined;
 }
 
 /**
@@ -208,6 +227,7 @@ export function useChartMenu(opts: ChartMenuOptions) {
         show,
         copy,
         svg: () => svgRef.value,
+        prepare: opts.prepareExport,
       }),
     );
     const buttonOn = opts.downloadButton?.();

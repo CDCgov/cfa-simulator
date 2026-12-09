@@ -7,6 +7,7 @@ import {
 } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
+import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
@@ -674,12 +675,19 @@ watch(
   { immediate: true },
 );
 
+// `showTitle` and `showLegend` can keep either off the chart on the page.
+const partVisibility = useChartPartVisibility();
+const titleShown = partVisibility.shown(() => props.showTitle);
+const legendShown = partVisibility.shown(() => props.showLegend);
+const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+
 const {
   isHidden,
   toggle: toggleLegend,
   isolate: isolateLegend,
 } = useLegendToggle({
   hidden: () => props.hiddenSeries,
+  legendShown: () => legendShown.value,
   onUpdate: (hidden) => emit("update:hiddenSeries", hidden),
 });
 
@@ -695,6 +703,11 @@ const {
   isHidden,
   seriesLabel: (i) => allSeries.value[i]?.legend,
   onChange: (label) => emit("legendHover", label),
+});
+
+// The legend leaves without a mouseleave or blur when the chart collapses.
+watch(legendShown, (shown) => {
+  if (!shown) setHighlight(null);
 });
 
 /** A toggle button click: toggle that mark, or isolate it. */
@@ -1936,6 +1949,7 @@ interface InlineLegendItem {
 
 const inlineLegendItems = computed<InlineLegendItem[]>(() => {
   const items: InlineLegendItem[] = [];
+  if (!legendShown.value) return items;
   allSeries.value.forEach((s, i) => {
     if (!s.legend || s.showInLegend === false) return;
     items.push({
@@ -2137,7 +2151,7 @@ const {
 } = useChartFoundation({
   width: () => props.width,
   height: () => props.height,
-  title: () => props.title,
+  title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
@@ -2151,7 +2165,11 @@ const {
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
   fullscreen: () => props.fullscreen,
-  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
+  onFullscreenChange: (expanded) => {
+    partVisibility.expanded.value = expanded;
+    emit("update:fullscreen", expanded);
+  },
+  prepareExport: partVisibility.showForExport,
   chartPadding: () => effectiveChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -2675,7 +2693,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           :open="clipOpen"
         />
         <ChartTitle
-          :title="title"
+          :title="shownTitle"
           :title-style="chartTitleStyle"
           :bounds="bounds"
           :left-x="headerLeftX"

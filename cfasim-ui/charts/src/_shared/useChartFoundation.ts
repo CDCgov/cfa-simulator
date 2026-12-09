@@ -50,6 +50,8 @@ export interface ChartFoundationOptions {
   fullscreen: () => boolean | undefined;
   /** Emits the chart's `update:fullscreen`. */
   onFullscreenChange: (expanded: boolean) => void;
+  /** `useChartPartVisibility().showForExport`. */
+  prepareExport?: () => Promise<() => void> | undefined;
   chartPadding: () => ChartPadding | undefined;
   // Chart-specific hooks that the composable can't infer.
   /**
@@ -126,6 +128,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     fullscreenTarget: opts.fullscreenTarget,
     fullscreenRequested: opts.fullscreen,
     onFullscreenChange: opts.onFullscreenChange,
+    prepareExport: opts.prepareExport,
     // The Escape that closes this chart's tooltip leaves it expanded.
     skipEscape: (event) => closedByEscape(event),
   });

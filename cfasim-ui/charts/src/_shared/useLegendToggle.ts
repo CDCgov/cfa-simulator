@@ -4,6 +4,12 @@ export interface LegendToggleOptions {
   /** Controlled list of hidden legend labels; undefined = uncontrolled. */
   hidden: () => readonly string[] | undefined;
   onUpdate: (hidden: string[]) => void;
+  /**
+   * Whether the legend is drawn (`showLegend`). Without it nothing could
+   * bring back a mark hidden from it, so the uncontrolled state is set
+   * aside until the legend returns. A controlled list always applies.
+   */
+  legendShown?: () => boolean;
 }
 
 /**
@@ -13,7 +19,11 @@ export interface LegendToggleOptions {
  */
 export function useLegendToggle(opts: LegendToggleOptions) {
   const local = ref<string[]>([]);
-  const hiddenLabels = computed(() => opts.hidden() ?? local.value);
+  const hiddenLabels = computed(() => {
+    const controlled = opts.hidden();
+    if (controlled) return controlled;
+    return opts.legendShown?.() === false ? [] : local.value;
+  });
   const hiddenSet = computed(() => new Set(hiddenLabels.value));
 
   function isHidden(label: string | undefined): boolean {

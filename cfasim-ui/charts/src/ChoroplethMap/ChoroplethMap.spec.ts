@@ -141,6 +141,34 @@ test("a saved image carries the labels, title and legend the page draws around t
   expect(scaledXml).toMatch(/<text[^>]* opacity="0\.7"[^>]*>[\d.]+M<\/text>/);
 });
 
+test('a title and legend set to "expanded" show only in the expanded map and its exports', async ({
+  page,
+}) => {
+  await page.goto(
+    "./cfasim-ui/charts/choropleth-map#title-and-legend-only-where-the-map-stands-alone",
+  );
+  const map = await mapAt(page, "expanded-title-map");
+  const header = map.locator(".choropleth-header");
+  await expect(map.locator("path.state-path").first()).toBeVisible();
+  await expect(header).toHaveCount(0);
+  const before = await map.locator("> svg").first().boundingBox();
+
+  const xml = await savedSvg(page, map);
+  expect(xml).toContain(">Cases by State</text>");
+  expect(xml).toContain("<linearGradient");
+  // Drawn for the export alone: the page is as it was.
+  await expect(header).toHaveCount(0);
+  expect(await map.locator("> svg").first().boundingBox()).toEqual(before);
+
+  await map.getByRole("button", { name: "Chart options" }).click();
+  await page.getByRole("menuitem", { name: "Fullscreen" }).click();
+  await expect(
+    page.locator(".choropleth-wrapper.is-fullscreen .choropleth-title"),
+  ).toHaveText("Cases by State");
+  await page.keyboard.press("Escape");
+  await expect(header).toHaveCount(0);
+});
+
 test("an expanded map is a modal dialog with its tooltip inside", async ({
   page,
 }) => {

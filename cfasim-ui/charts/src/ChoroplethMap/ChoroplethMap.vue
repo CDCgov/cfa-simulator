@@ -49,6 +49,10 @@ import type {
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import { composeMapExport } from "./exportCompose.js";
+import {
+  useChartPartVisibility,
+  type ChartPartVisibility,
+} from "../_shared/useChartPartVisibility.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
@@ -335,6 +339,15 @@ const props = withDefaults(
     title?: string;
     /** Styling for the map title. See `TitleStyle`. */
     titleStyle?: TitleStyle;
+    /**
+     * When the title is drawn. `"expanded"` leaves it off the chart on the
+     * page, for a page that states it itself, and draws it in the expanded
+     * view and in the images the menu saves or copies. Defaults to
+     * `"always"`.
+     */
+    showTitle?: ChartPartVisibility;
+    /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
+    showLegend?: ChartPartVisibility;
     /**
      * ARIA role for the map's root element. Defaults to `"figure"` when an
      * accessible name is present (from `ariaLabel` or `title`), so screen
@@ -4887,9 +4900,11 @@ function menuFilename() {
   return typeof props.menu === "string" ? props.menu : "choropleth";
 }
 
-const showLegend = computed(
+const legendVisible = computed(
   () =>
-    props.legend && (isCategorical.value || isThreshold.value || props.data),
+    props.legend &&
+    legendShown.value &&
+    (isCategorical.value || isThreshold.value || props.data),
 );
 
 const sortedThresholdStops = computed(() =>
@@ -4952,10 +4967,19 @@ const discreteLegendItems = computed(() => {
   return items;
 });
 
+// `showTitle` and `showLegend` can keep either off the chart on the page.
+const partVisibility = useChartPartVisibility();
+const titleShown = partVisibility.shown(() => props.showTitle);
+const legendShown = partVisibility.shown(() => props.showLegend);
+const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
   requested: () => props.fullscreen,
-  onChange: (expanded) => emit("update:fullscreen", expanded),
+  onChange: (expanded) => {
+    partVisibility.expanded.value = expanded;
+    emit("update:fullscreen", expanded);
+  },
   label: "Expanded map",
   skipEscape: (event) => tooltipEscapes.has(event),
   // The size fields come with the menu: see ChartMenu's toolbar.
@@ -4995,6 +5019,7 @@ const menuItems = computed<ChartMenuItem[]>(() => {
       copy: copyToClipboard,
       svg: () => svgRef.value,
       exportOptions: () => ({ compose: composeExport }),
+      prepare: partVisibility.showForExport,
       canvas: isCanvas.value ? () => canvasRef.value : undefined,
     }),
   );
@@ -5150,8 +5175,8 @@ watch(
     props.theme?.markerHaloWidth,
     // Title/legend form an in-flow header above the map; toggling it moves the
     // map svg, so re-pin the overlay to match.
-    props.title,
-    props.legend,
+    shownTitle.value,
+    legendVisible.value,
     props.legendTitle,
     // State-label deps, active only while the prop is on so a cities-only
     // map doesn't re-render its overlay on every data tick: geometry covers
@@ -5245,12 +5270,16 @@ watch(
       their intrinsic px sizes regardless of how the browser scales the
       viewBox to fit the container.
     -->
-      <div v-if="title || showLegend" class="choropleth-header">
-        <div v-if="title" class="choropleth-title" :style="titleInlineStyle">
-          {{ title }}
+      <div v-if="shownTitle || legendVisible" class="choropleth-header">
+        <div
+          v-if="shownTitle"
+          class="choropleth-title"
+          :style="titleInlineStyle"
+        >
+          {{ shownTitle }}
         </div>
         <div
-          v-if="showLegend"
+          v-if="legendVisible"
           class="choropleth-legend"
           :style="legendInlineStyle"
         >

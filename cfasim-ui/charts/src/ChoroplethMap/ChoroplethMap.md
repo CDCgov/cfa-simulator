@@ -274,6 +274,47 @@ import statesTopo from "us-atlas/states-10m.json";
   </template>
 </ComponentDemo>
 
+### Title and legend only where the map stands alone
+
+`show-title="expanded"` and `show-legend="expanded"` each leave one of them
+off the map on the page, for a page that states it itself, and draw it in
+the expanded view and in the images the menu saves or copies (see
+[LineChart](./line-chart#title-and-legend-only-where-the-chart-stands-alone)).
+`:legend="false"` still means no legend anywhere.
+
+<ComponentDemo lazy :ready="geoReady">
+  <ChoroplethMap
+    :topology="statesTopo"
+    :data="[
+      { id: '06', value: 100 },
+      { id: '36', value: 80 },
+      { id: '48', value: 90 },
+      { id: '12', value: 70 },
+    ]"
+    title="Cases by State"
+    :legend-title="'Cases'"
+    show-title="expanded"
+    show-legend="expanded"
+    :height="400"
+    data-testid="expanded-title-map"
+  />
+
+<template #code>
+
+```vue
+<ChoroplethMap
+  :topology="statesTopo"
+  :data="data"
+  title="Cases by State"
+  :legend-title="'Cases'"
+  show-title="expanded"
+  show-legend="expanded"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ## Color scales
 
 `colorScale` is continuous by default, or an array of threshold or

@@ -444,6 +444,48 @@ describe("LineChart", () => {
   describe("menu downloads, clipboard, and fullscreen", () => {
     beforeEach(() => vi.restoreAllMocks());
 
+    it('draws a title or legend set to "expanded" only expanded and in exports', async () => {
+      // What the export was handed, read while it was being saved.
+      let saved = "";
+      vi.spyOn(download, "saveSvg").mockImplementation((svg) => {
+        // The text drawn, not the markup: the title is always the svg's
+        // accessible name.
+        saved = svg.textContent ?? "";
+      });
+      const wrapper = mount(LineChart, {
+        props: {
+          series: [{ data: [1, 2, 3], legend: "Observed" }],
+          title: "Weekly cases",
+          showTitle: "expanded",
+          height: 200,
+          width: 400,
+        },
+        attachTo: document.body,
+      });
+      await nextTick();
+      const text = () =>
+        document.querySelector(".line-chart-wrapper > svg")!.textContent;
+      // The two are separate: the legend, left at "always", stays.
+      expect(text()).not.toContain("Weekly cases");
+      expect(text()).toContain("Observed");
+
+      // Drawn for the export, and taken out again.
+      menuItem(wrapper, "Save SVG").action();
+      await vi.waitFor(() => expect(saved).toContain("Weekly cases"));
+      await nextTick();
+      expect(text()).not.toContain("Weekly cases");
+
+      await wrapper.setProps({ fullscreen: true });
+      await nextTick();
+      expect(text()).toContain("Weekly cases");
+
+      await wrapper.setProps({ fullscreen: false, showLegend: "expanded" });
+      await nextTick();
+      expect(text()).not.toContain("Observed");
+      wrapper.unmount();
+      document.body.style.overflow = "";
+    });
+
     it("wires CSV/SVG downloads, clipboard live region, and menuItems ordering", async () => {
       const csvSpy = vi
         .spyOn(download, "downloadCsv")
@@ -1067,6 +1109,20 @@ describe("LineChart", () => {
       await buttons[1].trigger("click");
       expect(Math.max(...tickNumbers(wrapper, "y-tick"))).toBe(10);
       expect(wrapper.emitted("update:hiddenSeries")).toEqual([[["High"]]]);
+
+      // With the legend taken off the page, nothing there could bring
+      // "High" back or end the highlight, so both are set aside.
+      await wrapper.setProps({ showLegend: "expanded" });
+      expect(wrapper.findAll(".chart-legend-toggle")).toHaveLength(0);
+      expect(Math.max(...tickNumbers(wrapper, "y-tick"))).toBe(1000);
+      expect(
+        wrapper
+          .findAll("g.legend-dim")
+          .map((group) => group.attributes("opacity")),
+      ).toEqual([undefined, undefined]);
+      expect(wrapper.emitted("legendHover")!.at(-1)).toEqual([null]);
+      await wrapper.setProps({ showLegend: "always" });
+      expect(Math.max(...tickNumbers(wrapper, "y-tick"))).toBe(10);
 
       const isolateChart = mount(LineChart, {
         props: {

@@ -11,6 +11,7 @@ import type { DashPattern, DotShape } from "./lineMark.js";
 import type { GridStyle } from "./grid.js";
 import type { ChartInterval, IntervalStyle } from "./intervals.js";
 import type { ChartPadding } from "./useChartPadding.js";
+import type { ChartPartVisibility } from "./useChartPartVisibility.js";
 
 /**
  * Visual styling for the chart title. All fields optional; unspecified
@@ -128,6 +129,15 @@ export interface ChartBaseProps {
   title?: string;
   /** Styling for the chart title. See `TitleStyle`. */
   titleStyle?: TitleStyle;
+  /**
+   * When the title is drawn. `"expanded"` leaves it off the chart on the
+   * page, for a page that states it itself, and draws it in the expanded
+   * view and in the images the menu saves or copies. Defaults to
+   * `"always"`.
+   */
+  showTitle?: ChartPartVisibility;
+  /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
+  showLegend?: ChartPartVisibility;
   /**
    * ARIA role for the chart's `<svg>`. Defaults to `"img"` when an accessible
    * name is present (from `ariaLabel` or `title`), so screen readers announce

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
+import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
@@ -635,12 +636,19 @@ const seriesPointColors = computed(() =>
   }),
 );
 
+// `showTitle` and `showLegend` can keep either off the chart on the page.
+const partVisibility = useChartPartVisibility();
+const titleShown = partVisibility.shown(() => props.showTitle);
+const legendShown = partVisibility.shown(() => props.showLegend);
+const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+
 const {
   isHidden,
   toggle: toggleLegend,
   isolate: isolateLegend,
 } = useLegendToggle({
   hidden: () => props.hiddenSeries,
+  legendShown: () => legendShown.value,
   onUpdate: (hidden) => emit("update:hiddenSeries", hidden),
 });
 
@@ -656,6 +664,11 @@ const {
   isHidden,
   seriesLabel: (i) => allSeries.value[i]?.legend,
   onChange: (label) => emit("legendHover", label),
+});
+
+// The legend leaves without a mouseleave or blur when the chart collapses.
+watch(legendShown, (shown) => {
+  if (!shown) setHighlight(null);
 });
 
 const maxLen = computed(() => {
@@ -1551,6 +1564,7 @@ const rampStops = computed(() =>
 
 const inlineLegendItems = computed<InlineLegendItem[]>(() => {
   const items: InlineLegendItem[] = [];
+  if (!legendShown.value) return items;
   for (const s of allSeries.value) {
     if (!s.legend || s.showInLegend === false) continue;
     // A series colored per point shows the scale's ramp instead.
@@ -2230,7 +2244,7 @@ const {
 } = useChartFoundation({
   width: () => props.width,
   height: () => props.height,
-  title: () => props.title,
+  title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
@@ -2244,7 +2258,11 @@ const {
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
   fullscreen: () => props.fullscreen,
-  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
+  onFullscreenChange: (expanded) => {
+    partVisibility.expanded.value = expanded;
+    emit("update:fullscreen", expanded);
+  },
+  prepareExport: partVisibility.showForExport,
   chartPadding: () => markerChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -2941,7 +2959,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           :open="{ left: clipOpen.left, right: clipOpen.right }"
         />
         <ChartTitle
-          :title="title"
+          :title="shownTitle"
           :title-style="chartTitleStyle"
           :bounds="bounds"
         />

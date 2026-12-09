@@ -2803,15 +2803,54 @@ where it was. `fullscreenTarget` (a CSS selector or element) teleports the
 dialog somewhere else, which is rarely needed.
 
 `v-model:fullscreen` follows the expanded state and sets it, for a page that
-shows something only while the chart is expanded (a legend, say) or expands
-the chart from its own button:
+changes with it or expands the chart from a button on the page:
+
+```vue
+<LineChart v-model:fullscreen="expanded" :series="series" />
+```
+
+#### Title and legend only where the chart stands alone
+
+A page that states a chart's title and legend itself, in the page's headings
+and controls, has no use for a second copy inside the chart, until the chart
+leaves the page: expanded, it covers those headings, and a saved image does
+not include them. `show-title="expanded"` leaves the title off the chart on
+the page and draws it in the expanded view and in the images the menu saves
+or copies; `show-legend="expanded"` does the same for the legend, and each
+works without the other. Both default to `"always"`. BarChart, Heatmap and
+ChoroplethMap take the same props.
+
+An image saved from the page keeps the chart's size, so the title and legend
+take their rows from the plot, as they do in a chart that always shows them;
+the map adds them above itself instead. With `legend-toggle`, a series hidden
+from the legend in the expanded view shows again on the page, where there is
+no legend to bring it back, unless `v-model:hidden-series` holds the list.
+
+<ComponentDemo>
+  <LineChart
+    :series="[
+      { data: [0, 4, 8, 15, 22, 30, 28, 20, 12, 5, 2], legend: 'Observed' },
+      { data: [1, 5, 10, 16, 20, 24, 22, 17, 11, 6, 3], legend: 'Modeled', dashed: true },
+    ]"
+    title="Weekly cases"
+    show-title="expanded"
+    show-legend="expanded"
+    :height="200"
+  />
+
+<template #code>
 
 ```vue
 <LineChart
-  v-model:fullscreen="expanded"
-  :series="expanded ? labeledSeries : series"
+  :series="series"
+  title="Weekly cases"
+  show-title="expanded"
+  show-legend="expanded"
 />
 ```
+
+  </template>
+</ComponentDemo>
 
 ### Custom CSV download
 
