@@ -21,6 +21,16 @@ describe("SelectBox", () => {
       props: { options: withAll, placeholder: "Pick one" },
     });
     expect(unset.find(".select-trigger").text()).toBe("Pick one");
+
+    const grouped = mount(SelectBox, {
+      props: {
+        options: [{ label: "Any", options: [{ value: "", label: "All" }] }],
+        modelValue: "",
+        placeholder: "Pick one",
+      },
+    });
+    await nextTick();
+    expect(grouped.find(".select-trigger").text()).toBe("All");
   });
 
   describe("autocomplete", () => {

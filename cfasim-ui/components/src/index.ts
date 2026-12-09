@@ -54,7 +54,10 @@ export type {
 export { default as RadioGroup } from "./RadioGroup/RadioGroup.vue";
 export type { RadioGroupProps, RadioOption } from "./RadioGroup/RadioGroup.vue";
 export { default as SelectBox } from "./SelectBox/SelectBox.vue";
-export type { SelectOption } from "./SelectBox/SelectBox.vue";
+export type {
+  SelectOption,
+  SelectOptionGroup,
+} from "./SelectBox/SelectBox.vue";
 export { default as SidebarLayout } from "./SidebarLayout/SidebarLayout.vue";
 export { default as Spinner } from "./Spinner/Spinner.vue";
 export { default as Tabs } from "./Tabs/Tabs.vue";

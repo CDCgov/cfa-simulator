@@ -30,6 +30,19 @@
   text-align: center;
 }
 
+/* Gap above a group, unless everything before it is filtered out. */
+.cfasim-listbox-viewport > :not([hidden]) ~ .cfasim-listbox-group {
+  margin-top: 0.5em;
+}
+
+.cfasim-listbox-group-label {
+  padding: 0.25em 0.5em;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  user-select: none;
+}
+
 .cfasim-listbox-item {
   display: flex;
   align-items: center;

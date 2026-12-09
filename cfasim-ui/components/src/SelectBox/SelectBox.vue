@@ -4,17 +4,21 @@ import {
   ComboboxCancel,
   ComboboxContent,
   ComboboxEmpty,
+  ComboboxGroup,
   ComboboxInput,
   ComboboxItem,
   ComboboxItemIndicator,
+  ComboboxLabel,
   ComboboxPortal,
   ComboboxRoot,
   ComboboxTrigger,
   ComboboxViewport,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectLabel,
   SelectPortal,
   SelectRoot,
   SelectTrigger,
@@ -37,10 +41,17 @@ export interface SelectOption {
   label: string;
 }
 
+export interface SelectOptionGroup {
+  /** Heading shown above the group's options. */
+  label: string;
+  options: SelectOption[];
+}
+
 const model = defineModel<string>();
 
 interface Props extends FieldProps {
-  options: SelectOption[];
+  /** Options, or groups of options under a heading. The two can be mixed. */
+  options: (SelectOption | SelectOptionGroup)[];
   placeholder?: string;
   /** Turn the field into a filterable single-select autocomplete (combobox). */
   autocomplete?: boolean;
@@ -55,12 +66,30 @@ const props = defineProps<Props>();
 
 const { id, labelId, ariaProps } = useField(props);
 
+function isGroup(
+  entry: SelectOption | SelectOptionGroup,
+): entry is SelectOptionGroup {
+  return "options" in entry;
+}
+
+function entryKey(entry: SelectOption | SelectOptionGroup) {
+  return isGroup(entry) ? `group:${entry.label}` : `option:${entry.value}`;
+}
+
 // reka's Select keeps `""` for "nothing selected" and throws on an item with
 // that value, so an option whose value is `""` travels as this stand-in.
 const EMPTY_VALUE = "\u0000empty";
 const toItemValue = (value: string) => (value === "" ? EMPTY_VALUE : value);
+const flatOptions = computed(() => {
+  const flat: SelectOption[] = [];
+  for (const entry of props.options) {
+    if (isGroup(entry)) flat.push(...entry.options);
+    else flat.push(entry);
+  }
+  return flat;
+});
 const hasEmptyOption = computed(() =>
-  props.options.some((o) => o.value === ""),
+  flatOptions.value.some((o) => o.value === ""),
 );
 const selectValue = computed({
   get: () =>
@@ -72,7 +101,7 @@ const selectValue = computed({
 
 // Shows the selected option's label in the combobox input when not filtering.
 function displayValue(value: string) {
-  return props.options.find((o) => o.value === value)?.label ?? "";
+  return flatOptions.value.find((o) => o.value === value)?.label ?? "";
 }
 
 // Text typed since the list opened. Not a v-model on ComboboxInput: reka
@@ -155,17 +184,34 @@ function clear() {
             <ComboboxEmpty class="cfasim-listbox-empty">
               No matches
             </ComboboxEmpty>
-            <ComboboxItem
-              v-for="opt in options"
-              :key="opt.value"
-              :value="opt.value"
-              class="cfasim-listbox-item"
-            >
-              <span>{{ opt.label }}</span>
-              <ComboboxItemIndicator class="cfasim-listbox-indicator">
-                <Icon icon="check" :size="14" />
-              </ComboboxItemIndicator>
-            </ComboboxItem>
+            <template v-for="entry in options" :key="entryKey(entry)">
+              <ComboboxGroup v-if="isGroup(entry)" class="cfasim-listbox-group">
+                <ComboboxLabel class="cfasim-listbox-group-label">
+                  {{ entry.label }}
+                </ComboboxLabel>
+                <ComboboxItem
+                  v-for="opt in entry.options"
+                  :key="opt.value"
+                  :value="opt.value"
+                  class="cfasim-listbox-item"
+                >
+                  <span>{{ opt.label }}</span>
+                  <ComboboxItemIndicator class="cfasim-listbox-indicator">
+                    <Icon icon="check" :size="14" />
+                  </ComboboxItemIndicator>
+                </ComboboxItem>
+              </ComboboxGroup>
+              <ComboboxItem
+                v-else
+                :value="entry.value"
+                class="cfasim-listbox-item"
+              >
+                <span>{{ entry.label }}</span>
+                <ComboboxItemIndicator class="cfasim-listbox-indicator">
+                  <Icon icon="check" :size="14" />
+                </ComboboxItemIndicator>
+              </ComboboxItem>
+            </template>
           </ComboboxViewport>
         </ComboboxContent>
       </ComboboxPortal>
@@ -190,17 +236,34 @@ function clear() {
           :body-lock="false"
         >
           <SelectViewport class="cfasim-listbox-viewport">
-            <SelectItem
-              v-for="opt in options"
-              :key="opt.value"
-              :value="toItemValue(opt.value)"
-              class="cfasim-listbox-item"
-            >
-              <SelectItemText>{{ opt.label }}</SelectItemText>
-              <SelectItemIndicator class="cfasim-listbox-indicator">
-                <Icon icon="check" :size="14" />
-              </SelectItemIndicator>
-            </SelectItem>
+            <template v-for="entry in options" :key="entryKey(entry)">
+              <SelectGroup v-if="isGroup(entry)" class="cfasim-listbox-group">
+                <SelectLabel class="cfasim-listbox-group-label">
+                  {{ entry.label }}
+                </SelectLabel>
+                <SelectItem
+                  v-for="opt in entry.options"
+                  :key="opt.value"
+                  :value="toItemValue(opt.value)"
+                  class="cfasim-listbox-item"
+                >
+                  <SelectItemText>{{ opt.label }}</SelectItemText>
+                  <SelectItemIndicator class="cfasim-listbox-indicator">
+                    <Icon icon="check" :size="14" />
+                  </SelectItemIndicator>
+                </SelectItem>
+              </SelectGroup>
+              <SelectItem
+                v-else
+                :value="toItemValue(entry.value)"
+                class="cfasim-listbox-item"
+              >
+                <SelectItemText>{{ entry.label }}</SelectItemText>
+                <SelectItemIndicator class="cfasim-listbox-indicator">
+                  <Icon icon="check" :size="14" />
+                </SelectItemIndicator>
+              </SelectItem>
+            </template>
           </SelectViewport>
         </SelectContent>
       </SelectPortal>

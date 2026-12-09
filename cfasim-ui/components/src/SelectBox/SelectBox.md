@@ -1,5 +1,16 @@
 ---
-keywords: [select, dropdown, autocomplete, combobox, filter, search, typeahead]
+keywords:
+  [
+    select,
+    dropdown,
+    autocomplete,
+    combobox,
+    filter,
+    search,
+    typeahead,
+    group,
+    optgroup,
+  ]
 ---
 
 # SelectBox
@@ -16,6 +27,27 @@ const interval = ref('weekly')
 const state = ref('')
 const frequency = ref('daily')
 const region = ref('')
+const jurisdiction = ref('or')
+const location = ref('')
+const groupedOptions = [
+  { value: 'us', label: 'United States' },
+  {
+    label: 'West',
+    options: [
+      { value: 'ca', label: 'California' },
+      { value: 'or', label: 'Oregon' },
+      { value: 'wa', label: 'Washington' },
+    ],
+  },
+  {
+    label: 'Northeast',
+    options: [
+      { value: 'ma', label: 'Massachusetts' },
+      { value: 'ny', label: 'New York' },
+      { value: 'vt', label: 'Vermont' },
+    ],
+  },
+]
 </script>
 
 <ComponentDemo>
@@ -133,6 +165,84 @@ const region = ref("");
   </template>
 </ComponentDemo>
 
+### Groups
+
+An entry in `options` can be a group: a `label` and its own `options`. Groups
+and plain options can be mixed, and render in the order given. `v-model` is
+still the selected option's `value`; group labels are headings and can't be
+selected.
+
+<ComponentDemo>
+  <div style="width: 200px">
+    <SelectBox
+      v-model="jurisdiction"
+      label="Jurisdiction"
+      :options="groupedOptions"
+    />
+  </div>
+
+<template #code>
+
+```vue
+<script setup>
+import { ref } from "vue";
+const jurisdiction = ref("or");
+const options = [
+  { value: "us", label: "United States" },
+  {
+    label: "West",
+    options: [
+      { value: "ca", label: "California" },
+      { value: "or", label: "Oregon" },
+      { value: "wa", label: "Washington" },
+    ],
+  },
+  {
+    label: "Northeast",
+    options: [
+      { value: "ma", label: "Massachusetts" },
+      { value: "ny", label: "New York" },
+      { value: "vt", label: "Vermont" },
+    ],
+  },
+];
+</script>
+
+<SelectBox v-model="jurisdiction" label="Jurisdiction" :options="options" />
+```
+
+  </template>
+</ComponentDemo>
+
+Groups also work with `autocomplete`. Filtering matches option labels, and a
+group with no matching options is hidden along with its heading.
+
+<ComponentDemo>
+  <div style="width: 240px">
+    <SelectBox
+      v-model="location"
+      autocomplete
+      label="Location"
+      placeholder="Search…"
+      :options="groupedOptions"
+    />
+  </div>
+
+<template #code>
+
+```vue
+<SelectBox
+  v-model="location"
+  autocomplete
+  label="Location"
+  placeholder="Search…"
+  :options="options"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ### Autocomplete
 
 Add `autocomplete` to make the field filterable. Type to narrow the list; the
@@ -232,6 +342,8 @@ reka-ui Combobox following the
 - The input has `role="combobox"` with `aria-expanded`, `aria-controls`, and
   `aria-autocomplete="list"`; the popup is a `role="listbox"` and each option a
   `role="option"` that reflects its state via `aria-selected`.
+- A group renders as a `role="group"` named by its heading. Headings are
+  skipped by keyboard navigation.
 - Keyboard support is handled for you: type to filter, ↑/↓ to move through the
   list, Enter to select the highlighted option, and Escape to close.
 - Pass `label` so the field is named by a real `<label>`. In autocomplete mode
@@ -253,5 +365,14 @@ reka-ui Combobox following the
 interface SelectOption {
   value: string;
   label: string;
+}
+```
+
+### SelectOptionGroup
+
+```ts
+interface SelectOptionGroup {
+  label: string;
+  options: SelectOption[];
 }
 ```
