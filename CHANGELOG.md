@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.4] - 2026-12-09
+
+### Features
+
+- **components:** Add option groups to SelectBox
+- **charts:** Expand in a modal dialog and add labels to map exports
+- **charts:** Add show-title and show-legend for expanded-only parts
+
 ## [0.17.3] - 2026-12-07
 
 ### Features
