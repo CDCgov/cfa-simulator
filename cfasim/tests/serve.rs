@@ -132,6 +132,21 @@ impl Server {
         self.stderr.lock().unwrap().clone()
     }
 
+    /// Wait for a stderr line containing `needle`. The reader thread can lag
+    /// behind the server, so a line may arrive after the HTTP response that
+    /// follows it.
+    fn wait_stderr(&self, needle: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.stderr_lines().iter().any(|l| l.contains(needle)) {
+            assert!(
+                Instant::now() < deadline,
+                "no stderr line containing {needle:?}: {:?}",
+                self.stderr_lines()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// The body as JSON, or as a JSON string when it is not JSON.
     fn json(text: String) -> Value {
         serde_json::from_str(&text).unwrap_or(Value::String(text))
@@ -540,10 +555,7 @@ fn reloads_when_a_reported_file_changes() {
         assert!(Instant::now() < deadline, "no reload: {health}");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(server
-        .stderr_lines()
-        .iter()
-        .any(|l| l.contains("model.py changed; restarting the worker")));
+    server.wait_stderr("model.py changed; restarting the worker");
     let run = server.start_run("t", json!({}));
     server.wait_status(&run, &["done"]);
 }
@@ -693,11 +705,7 @@ fn warns_when_the_worker_protocol_major_differs() {
     assert_eq!(server.get("/tasks").1["ready"], true);
     let (_, health) = server.get("/health");
     assert_eq!(health["worker"]["protocol"], "2.0", "{health}");
-    let warning = server
-        .stderr_lines()
-        .into_iter()
-        .find(|l| l.contains("protocol 2.0 but this server speaks 1.0"));
-    assert!(warning.is_some(), "{:?}", server.stderr_lines());
+    server.wait_stderr("protocol 2.0 but this server speaks 1.0");
 }
 
 /// The same protocol from the Python worker, including a cancel that has to
