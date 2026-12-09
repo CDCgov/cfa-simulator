@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from "vue";
+import { useChartFloatTarget } from "../_shared/useChartFullscreen.js";
 
 export interface ChoroplethTooltipData {
   id: string;
@@ -29,6 +30,9 @@ withDefaults(
 const data = ref<ChoroplethTooltipData | null>(null);
 const open = ref(false);
 const rootRef = useTemplateRef<HTMLDivElement>("root");
+// The expanded map's dialog while there is one: outside it the tooltip
+// would be painted under the map.
+const floatTarget = useChartFloatTarget();
 
 defineExpose({
   setData(next: ChoroplethTooltipData | null) {
@@ -46,10 +50,8 @@ defineExpose({
 
 <template>
   <!-- Float: always mounted (the parent's ResizeObserver holds onto it);
-  its slot only renders in float mode. z-index sits one above the
-  fullscreen overlay so it stays visible while the map fills the window
-  (both live in body). -->
-  <Teleport to="body">
+  its slot only renders in float mode. -->
+  <Teleport :to="floatTarget">
     <div
       ref="root"
       class="chart-tooltip-content"

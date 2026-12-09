@@ -9,6 +9,7 @@ import {
   saveCanvasPng,
   savePng,
   saveSvg,
+  type SvgExportOptions,
 } from "../ChartMenu/download.js";
 import { useChartFullscreen } from "./useChartFullscreen.js";
 import type { ChartMenuItemKey } from "./chartProps.js";
@@ -62,6 +63,8 @@ export interface ExportMenuSource {
   /** `useCopyFeedback().copy`. */
   copy: (action: () => Promise<void>, what: string) => Promise<void>;
   svg: () => SVGSVGElement | null;
+  /** Passed to every svg export, e.g. to `compose` a map's labels in. */
+  exportOptions?: () => SvgExportOptions;
   /**
    * A canvas-rendered chart: its PNG items read the canvas (already sized
    * at devicePixelRatio) and it has no SVG to offer, so the SVG items are
@@ -82,6 +85,12 @@ function withElement<T>(get: () => T | null, run: (el: T) => void) {
  *  drops the copy items where the clipboard is unavailable. */
 export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
   const { filename, subject, show, copy, svg, canvas } = source;
+  // Spread into each export call, so a chart with nothing to add makes the
+  // same call it always has.
+  const options = (): [SvgExportOptions] | [] => {
+    const exportOptions = source.exportOptions?.();
+    return exportOptions ? [exportOptions] : [];
+  };
   const items: ChartMenuItem[] = [];
   if (show("save-png")) {
     items.push({
@@ -89,7 +98,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       icon: "image",
       action: canvas
         ? withElement(canvas, (el) => void saveCanvasPng(el, filename))
-        : withElement(svg, (el) => void savePng(el, filename)),
+        : withElement(svg, (el) => void savePng(el, filename, ...options())),
     });
   }
   if (show("copy-png")) {
@@ -100,7 +109,10 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       needsClipboard: true,
       action: canvas
         ? withElement(canvas, (el) => void copy(() => copyCanvasPng(el), what))
-        : withElement(svg, (el) => void copy(() => copyPng(el), what)),
+        : withElement(
+            svg,
+            (el) => void copy(() => copyPng(el, ...options()), what),
+          ),
     });
   }
   if (canvas) return items;
@@ -108,7 +120,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
     items.push({
       label: "Save SVG",
       icon: "vector",
-      action: withElement(svg, (el) => saveSvg(el, filename)),
+      action: withElement(svg, (el) => saveSvg(el, filename, ...options())),
     });
   }
   if (show("copy-svg")) {
@@ -118,7 +130,7 @@ export function exportMenuItems(source: ExportMenuSource): ChartMenuItem[] {
       needsClipboard: true,
       action: withElement(
         svg,
-        (el) => void copy(() => copySvg(el), `${subject} SVG`),
+        (el) => void copy(() => copySvg(el, ...options()), `${subject} SVG`),
       ),
     });
   }
@@ -141,11 +153,15 @@ export interface ChartMenuOptions {
    * When true, prepends a Fullscreen menu item that toggles the chart
    * into a full-window view. The consumer binds the returned
    * `isFullscreen` class plus `fullscreenStyle` to its wrapper and wraps
-   * it in a `<Teleport :to="teleportTarget" :disabled="!isFullscreen">`.
+   * it in a `<ChartFullscreenHost v-bind="fullscreenHost">`.
    */
   fullscreen?: boolean;
-  /** Forwarded to `useChartFullscreen` — see its `target` option. */
+  /** Forwarded to `useChartFullscreen`: see its `target` option. */
   fullscreenTarget?: () => string | HTMLElement | undefined;
+  /** Forwarded to `useChartFullscreen`: see its `requested` option. */
+  fullscreenRequested?: () => boolean | undefined;
+  /** Forwarded to `useChartFullscreen`: see its `onChange` option. */
+  onFullscreenChange?: (expanded: boolean) => void;
   /** Forwarded to `useChartFullscreen`: see its `skipEscape` option. */
   skipEscape?: (event: KeyboardEvent) => boolean;
 }
@@ -169,6 +185,8 @@ export function useChartMenu(opts: ChartMenuOptions) {
   const fullscreen = opts.fullscreen
     ? useChartFullscreen({
         target: opts.fullscreenTarget,
+        requested: opts.fullscreenRequested,
+        onChange: opts.onFullscreenChange,
         skipEscape: opts.skipEscape,
         // The size fields come with the menu: see ChartMenu's toolbar.
         sizable: () => hasMenuItems.value,
@@ -247,7 +265,7 @@ export function useChartMenu(opts: ChartMenuOptions) {
     /** Size the expanded chart draws at; `null` fills the window. */
     exportSize: fullscreen?.exportSize ?? computed(() => null),
     fullscreenStyle: fullscreen?.fullscreenStyle ?? computed(() => undefined),
-    teleportTarget: fullscreen?.teleportTarget ?? computed(() => "body"),
+    fullscreenHost: fullscreen?.host ?? computed(() => ({ open: false })),
     exitFullscreen: fullscreen?.exit ?? (() => {}),
   };
 }

@@ -5,6 +5,7 @@ import {
   PopoverPortal,
   PopoverContent,
 } from "reka-ui";
+import { useChartFloatTarget } from "../_shared/useChartFullscreen.js";
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +25,10 @@ const props = withDefaults(
     sideOffset: 16,
   },
 );
+
+// The expanded chart's dialog while there is one: a popover portaled to
+// <body> would be inert and painted under it.
+const floatTarget = useChartFloatTarget();
 
 defineEmits<{
   /** Fired in click mode when user dismisses the tooltip */
@@ -55,7 +60,7 @@ defineEmits<{
           :style="{ left: `${x}px`, top: `${y}px` }"
         />
       </PopoverAnchor>
-      <PopoverPortal>
+      <PopoverPortal :to="floatTarget">
         <PopoverContent
           v-if="open"
           class="chart-tooltip-content"
@@ -96,5 +101,10 @@ defineEmits<{
     0 4px 6px -1px rgba(0, 0, 0, 0.1),
     0 2px 4px -2px rgba(0, 0, 0, 0.1);
   pointer-events: none;
+}
+
+/* Portaled into an expanded chart's dialog, it goes above the chart. */
+.chart-fullscreen-dialog .chart-tooltip-content {
+  z-index: calc(var(--cfasim-z-fullscreen, 1000) + 1);
 }
 </style>

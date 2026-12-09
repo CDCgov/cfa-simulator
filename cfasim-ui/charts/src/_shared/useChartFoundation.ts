@@ -46,6 +46,10 @@ export interface ChartFoundationOptions {
   downloadLink: () => boolean | string | undefined;
   downloadButton: () => boolean | string | undefined;
   fullscreenTarget: () => string | HTMLElement | undefined;
+  /** The chart's `fullscreen` prop. */
+  fullscreen: () => boolean | undefined;
+  /** Emits the chart's `update:fullscreen`. */
+  onFullscreenChange: (expanded: boolean) => void;
   chartPadding: () => ChartPadding | undefined;
   // Chart-specific hooks that the composable can't infer.
   /**
@@ -109,7 +113,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     isFullscreen,
     exportSize,
     fullscreenStyle,
-    teleportTarget,
+    fullscreenHost,
     exitFullscreen,
   } = useChartMenu({
     filename: opts.filename,
@@ -120,6 +124,8 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     downloadButton: opts.downloadButton,
     fullscreen: true,
     fullscreenTarget: opts.fullscreenTarget,
+    fullscreenRequested: opts.fullscreen,
+    onFullscreenChange: opts.onFullscreenChange,
     // The Escape that closes this chart's tooltip leaves it expanded.
     skipEscape: (event) => closedByEscape(event),
   });
@@ -279,7 +285,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     isExportSized: computed(() => exportSize.value !== null),
     drawnSize,
     fullscreenStyle,
-    teleportTarget,
+    fullscreenHost,
     exitFullscreen,
   };
 }

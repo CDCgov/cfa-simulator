@@ -2,6 +2,7 @@
 import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   formatTick,
@@ -211,6 +212,8 @@ const props = withDefaults(defineProps<HeatmapProps>(), {
 defineOptions({ inheritAttrs: false });
 
 const emit = defineEmits<{
+  /** The chart expanded to fill the window, or collapsed. */
+  (e: "update:fullscreen", expanded: boolean): void;
   /** The hovered (or focused) cell's row-major index, `null` when none. */
   (e: "hover", payload: ChartHoverPayload): void;
   /** A click (or Enter / Space with `interactive`) on a cell. */
@@ -532,7 +535,7 @@ const {
   isExportSized,
   drawnSize,
   fullscreenStyle,
-  teleportTarget,
+  fullscreenHost,
   exitFullscreen,
 } = useChartFoundation({
   width: () => props.width,
@@ -551,6 +554,8 @@ const {
   downloadLink: () => props.downloadLink,
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
+  fullscreen: () => props.fullscreen,
+  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
   chartPadding: () => effectiveChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -1136,7 +1141,7 @@ function toCsv(): string {
 </script>
 
 <template>
-  <Teleport :to="teleportTarget" :disabled="!isFullscreen">
+  <ChartFullscreenHost v-bind="fullscreenHost">
     <div
       ref="containerRef"
       v-bind="$attrs"
@@ -1149,10 +1154,13 @@ function toCsv(): string {
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
+      <!-- Rendered while expanded even with `menu` off, with nothing but
+      the ✕ close button: the way back when `fullscreen` expanded it. -->
       <ChartMenu
-        v-if="menu"
-        :items="menuItems"
+        v-if="menu || isFullscreen"
+        :items="menu ? menuItems : []"
         :is-fullscreen="isFullscreen"
+        :status="menuAnnouncement"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -1469,7 +1477,7 @@ function toCsv(): string {
         {{ downloadButtonText }}
       </button>
     </div>
-  </Teleport>
+  </ChartFullscreenHost>
 </template>
 
 <style scoped>

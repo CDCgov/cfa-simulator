@@ -551,6 +551,8 @@ with `:zoom-hint="false"`. The menu's **Fullscreen** item opens the same
 always-interactive expanded view, where a toolbar sets the size the map is
 drawn and exported at (see
 [Exporting at a set size](./line-chart#exporting-at-a-set-size)).
+`v-model:fullscreen` follows and sets the expanded state (see
+[The expanded chart](./line-chart#the-expanded-chart)).
 
 When the map _is_ the page (a map route, a kiosk), pair `zoom` with
 `zoom-mode="scroll"`: the wheel zooms, dragging pans, and touch gestures
@@ -1310,6 +1312,7 @@ labels always mark states.
     title="State abbreviations: inside where they fit, callouts elsewhere"
     :legend="false"
     :height="440"
+    data-testid="state-labels-map"
   />
 
 <template #code>
@@ -1320,6 +1323,10 @@ labels always mark states.
 
   </template>
 </ComponentDemo>
+
+The labels are part of the images the menu saves and copies, as are city
+markers and the map's title and legend. The canvas renderer's PNG is the
+exception: it holds the map alone.
 
 Override `--choropleth-state-label-color`, `--choropleth-state-label-halo`,
 and the contrast pair `--choropleth-state-label-dark` / `-light` on

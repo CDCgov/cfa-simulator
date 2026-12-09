@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
@@ -463,11 +464,14 @@ const yGridStyle = computed(() =>
   resolveGridStyle(props.yGrid, props.gridStyle),
 );
 
-// The template root is a <Teleport>, so fallthrough attrs (class, style,
-// data-*, id…) can't auto-inherit — forward them onto the wrapper manually.
+// The template root is a ChartFullscreenHost, which moves the wrapper into
+// its dialog, so fallthrough attrs (class, style, data-*, id…) can't
+// auto-inherit: forward them onto the wrapper manually.
 defineOptions({ inheritAttrs: false });
 
 const emit = defineEmits<{
+  /** The chart expanded to fill the window, or collapsed. */
+  (e: "update:fullscreen", expanded: boolean): void;
   (e: "hover", payload: ChartHoverPayload): void;
   (e: "update:hiddenSeries", hidden: string[]): void;
   /** Legend label under the pointer or focus, `null` when it leaves. */
@@ -2155,6 +2159,24 @@ const maxMarkerLabelHeight = computed(() => {
   return max;
 });
 
+/**
+ * How far right a marker label may reach. The menu trigger sits over the
+ * top-right corner, so a label row that high stops short of it, and a label
+ * that would run under the trigger flips to the other side of its line.
+ * Expanded, the toolbar is above the chart instead.
+ */
+const markerLabelRight = computed(() => {
+  const plotRight = padding.value.left + innerW.value;
+  if (!props.menu || menuItems.value.length === 0 || isFullscreen.value) {
+    return plotRight;
+  }
+  const rowTop =
+    padding.value.top - props.markerLabelGap - maxMarkerLabelHeight.value;
+  if (rowTop >= MENU_CORNER.height) return plotRight;
+  const reserved = MENU_CORNER.width + (isZoomed.value ? ZOOM_RESET_WIDTH : 0);
+  return Math.min(plotRight, width.value - reserved);
+});
+
 /** Extra top room is reserved when any marker has a label, so the
  * row-0 label sits `markerLabelGap` px above the top of the line
  * without clipping the svg edge. */
@@ -2203,7 +2225,7 @@ const {
   isExportSized,
   drawnSize,
   fullscreenStyle,
-  teleportTarget,
+  fullscreenHost,
   exitFullscreen,
 } = useChartFoundation({
   width: () => props.width,
@@ -2221,6 +2243,8 @@ const {
   downloadLink: () => props.downloadLink,
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
+  fullscreen: () => props.fullscreen,
+  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
   chartPadding: () => markerChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -2293,6 +2317,10 @@ const legendToggleItems = computed(() =>
 );
 
 const MARKER_LABEL_FONT_SIZE = 12;
+/** The menu trigger's corner of the chart: its 28px button and inset. */
+const MENU_CORNER = { width: 44, height: 40 };
+/** The zoom reset button, which sits beside the trigger. */
+const ZOOM_RESET_WIDTH = 32;
 /** Vertical gap between stacked label rows. */
 const MARKER_LABEL_ROW_GAP = 3;
 /** Estimated character width as a fraction of the label font size. */
@@ -2460,7 +2488,7 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
         markerTextWidth(r.label!, r.labelFontSize, r.labelFontWeight) +
         (pad ? 2 * pad.x : 0),
     })),
-    { left: padding.value.left, right: padding.value.left + innerW.value },
+    { left: padding.value.left, right: markerLabelRight.value },
   );
   // Rows are spaced to the tallest label box so stacked labels clear each other.
   let rowHeight = 0;
@@ -2848,7 +2876,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
 </script>
 
 <template>
-  <Teleport :to="teleportTarget" :disabled="!isFullscreen">
+  <ChartFullscreenHost v-bind="fullscreenHost">
     <div
       ref="containerRef"
       v-bind="$attrs"
@@ -2860,10 +2888,13 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
+      <!-- Rendered while expanded even with `menu` off, with nothing but
+      the ✕ close button: the way back when `fullscreen` expanded it. -->
       <ChartMenu
-        v-if="menu"
-        :items="menuItems"
+        v-if="menu || isFullscreen"
+        :items="menu ? menuItems : []"
         :is-fullscreen="isFullscreen"
+        :status="menuAnnouncement"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -3514,7 +3545,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         {{ downloadButtonText }}
       </button>
     </div>
-  </Teleport>
+  </ChartFullscreenHost>
 </template>
 
 <style scoped>

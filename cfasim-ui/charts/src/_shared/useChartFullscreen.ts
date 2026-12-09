@@ -1,4 +1,13 @@
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import {
+  computed,
+  inject,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComputedRef,
+  type InjectionKey,
+} from "vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
 import { useChartExportSize } from "./chartExportSize.js";
 import { isTouchDevice } from "./touch.js";
@@ -78,16 +87,39 @@ function unlockViewportZoom() {
   }
 }
 
+/**
+ * Where a chart's teleported floats (tooltips) belong. While the chart is
+ * expanded that is its modal dialog: anything outside one is inert and
+ * painted under it. ChartFullscreenHost provides it.
+ */
+export const chartFloatTargetKey: InjectionKey<
+  ComputedRef<string | HTMLElement>
+> = Symbol("chartFloatTarget");
+
+const BODY = computed<string | HTMLElement>(() => "body");
+
+/** The teleport target for a float rendered inside a chart. */
+export function useChartFloatTarget(): ComputedRef<string | HTMLElement> {
+  return inject(chartFloatTargetKey, BODY);
+}
+
 export interface ChartFullscreenOptions {
   /**
-   * Reactive getter for where to teleport the expanded chart. A CSS
-   * selector or element; resolves to `"body"` when unset. Teleporting
-   * out to the document root is what makes `position: fixed` reliable:
-   * a `transform`/`filter`/`contain`/`perspective` on any ancestor would
-   * otherwise become the containing block and trap the "fullscreen" box
-   * inside it.
+   * Reactive getter for where to teleport the expanded chart's dialog. A
+   * CSS selector or element; the dialog stays beside the chart when unset.
+   * A modal dialog is drawn in the top layer, so no ancestor's `transform`,
+   * `overflow` or stacking context can trap or cover it wherever it sits.
    */
   target?: () => string | HTMLElement | undefined;
+  /**
+   * The chart's `fullscreen` prop: the state its parent asks for. The chart
+   * follows each change to it.
+   */
+  requested?: () => boolean | undefined;
+  /** Reports every change, for the chart's `update:fullscreen` event. */
+  onChange?: (expanded: boolean) => void;
+  /** Names the expanded chart's dialog. Defaults to "Expanded chart". */
+  label?: string;
   /**
    * Escape presses to leave alone, such as the one that just closed this
    * chart's tooltip, so the chart stays expanded on that press.
@@ -103,20 +135,20 @@ export interface ChartFullscreenOptions {
 
 /**
  * Tracks whether the chart is in "expanded" mode (fills the window). The
- * browser Fullscreen API isn't used — avoiding its restrictions
- * (user-gesture requirement, permission policy, iframe sandboxing) and
- * keeping the chart inside the document so the rest of the page stays
- * keyboard-navigable.
+ * browser Fullscreen API isn't used, avoiding its restrictions
+ * (user-gesture requirement, permission policy, iframe sandboxing).
  *
- * Resilience is the whole point here, so the layout is driven two ways
- * that don't depend on the CSS cascade:
- *  - `fullscreenStyle` returns the critical layout as an *inline* style
- *    object. Inline styles outrank any class rule regardless of stylesheet
- *    source order, so they beat each chart's scoped `position: relative`
- *    base rule (equal specificity, and the scoped rule often loads last)
- *    and still work even if the consumer never imported the package CSS.
- *  - `teleportTarget` moves the node to the document root so the fixed
- *    positioning resolves against the viewport, not a transformed ancestor.
+ * The chart binds `host` to a ChartFullscreenHost around its wrapper. While
+ * expanded the host moves the wrapper into a modal `<dialog>`, which the
+ * browser draws in the top layer (above every stacking context on the page,
+ * positioned against the viewport whatever the ancestors do) and which makes
+ * the rest of the page inert.
+ *
+ * `fullscreenStyle` returns the critical layout as an *inline* style
+ * object. Inline styles outrank any class rule regardless of stylesheet
+ * source order, so they beat each chart's scoped `position: relative`
+ * base rule (equal specificity, and the scoped rule often loads last)
+ * and still work even if the consumer never imported the package CSS.
  * The `.is-fullscreen` class remains on the wrapper only as a hook for the
  * one rule inline styles can't express (ChoroplethMap's SVG stretch).
  */
@@ -169,6 +201,7 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
   function setExpanded(value: boolean) {
     if (value === isFullscreen.value) return;
     isFullscreen.value = value;
+    opts.onChange?.(value);
     if (value && !locked) {
       lockBodyScroll();
       lockViewportZoom();
@@ -182,18 +215,42 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     }
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !isFullscreen.value) return;
-    if (opts.skipEscape?.(e)) return;
+  // An Escape that closed something else (a tooltip, a menu) is followed by
+  // the dialog's own `cancel` for the same press, which has to be left
+  // alone too.
+  let escapeSkipped = false;
+
+  function skipEscape(e: KeyboardEvent): boolean {
+    if (opts.skipEscape?.(e)) return true;
     // Skip when Esc is closing a menu/dialog layered on top of us so we
     // don't collapse the chart at the same time. Reka's dropdown menu
     // uses a document-level Esc listener and doesn't call preventDefault,
     // so checking the event target is the most reliable signal.
     const t = e.target;
-    if (t instanceof Element && t.closest('[role="menu"], [role="dialog"]')) {
+    return (
+      t instanceof Element &&
+      t.closest('[role="menu"], [role="dialog"]') !== null
+    );
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !isFullscreen.value) return;
+    if (skipEscape(e)) {
+      escapeSkipped = true;
+      setTimeout(() => (escapeSkipped = false));
       return;
     }
     setExpanded(false);
+  }
+
+  /**
+   * The dialog's `cancel`: the Escape `onKey` just saw, or a close request
+   * with no key behind it (Android's back gesture). The dialog closes with
+   * the state rather than on its own, so the two cannot drift.
+   */
+  function onCancel(e: Event) {
+    e.preventDefault();
+    if (!escapeSkipped) setExpanded(false);
   }
 
   function enter() {
@@ -209,7 +266,11 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
   onMounted(() => {
     if (typeof document === "undefined") return;
     document.addEventListener("keydown", onKey);
+    if (opts.requested?.()) setExpanded(true);
   });
+  if (opts.requested) {
+    watch(opts.requested, (requested) => setExpanded(Boolean(requested)));
+  }
   onUnmounted(() => {
     if (typeof document === "undefined") return;
     document.removeEventListener("keydown", onKey);
@@ -331,9 +392,16 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
       : undefined,
   );
 
-  const teleportTarget = computed<string | HTMLElement>(
-    () => opts.target?.() || "body",
-  );
+  /** Bound to the chart's ChartFullscreenHost with `v-bind`. */
+  const host = computed(() => ({
+    open: isFullscreen.value,
+    target: opts.target?.(),
+    label: opts.label,
+    onCancel,
+    // The browser can close the dialog itself, when a `cancel` could not
+    // be prevented.
+    onClose: exit,
+  }));
 
   return {
     isFullscreen,
@@ -343,6 +411,6 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     menuItem,
     exportSize,
     fullscreenStyle,
-    teleportTarget,
+    host,
   };
 }

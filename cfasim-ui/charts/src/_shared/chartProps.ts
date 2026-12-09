@@ -217,13 +217,17 @@ export interface ChartBaseProps {
    */
   downloadButton?: boolean | string;
   /**
-   * Where to teleport the chart while expanded (the Expand menu item). A
-   * CSS selector or element; defaults to `body`. The expanded chart is
-   * moved here so its `position: fixed` resolves against the viewport
-   * instead of being trapped by an ancestor's `transform`/`filter`/
-   * `contain`/`perspective` (which would otherwise become its containing
-   * block) or stacking context. Set this when your app doesn't mount at
-   * the document root (e.g. inside a shadow root or a dedicated overlay).
+   * Whether the chart is expanded to fill the window. Use
+   * `v-model:fullscreen` to follow the menu's Fullscreen item and the close
+   * button, or to expand the chart yourself.
+   */
+  fullscreen?: boolean;
+  /**
+   * Where to teleport the expanded chart's dialog. A CSS selector or
+   * element; the dialog stays beside the chart when unset. Rarely needed:
+   * the expanded chart is a modal dialog in the browser's top layer, so no
+   * ancestor's `transform`, `overflow` or stacking context can trap or
+   * cover it.
    */
   fullscreenTarget?: string | HTMLElement;
   /**

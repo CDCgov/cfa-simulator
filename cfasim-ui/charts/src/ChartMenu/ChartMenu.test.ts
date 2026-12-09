@@ -13,6 +13,7 @@ const wrappers: VueWrapper[] = [];
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
   vi.restoreAllMocks();
+  delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
 });
 
 function mountMenu(
@@ -61,12 +62,20 @@ describe("ChartMenu", () => {
   it("opens, runs actions, handles keyboard/outside-click close, flips above bottom edge, and cleans up listeners", async () => {
     const add = vi.spyOn(document, "addEventListener");
     const remove = vi.spyOn(document, "removeEventListener");
+    // happy-dom has no Popover API, without which the menu is not placed
+    // from the trigger's rect (LineChart.spec.ts covers that fallback).
+    const showPopover = vi.fn();
+    Object.assign(HTMLElement.prototype, { showPopover });
     const { wrapper, items } = mountMenu();
     const button = trigger(wrapper);
 
     await button.trigger("click");
     expect(button.attributes("aria-expanded")).toBe("true");
-    expect(menu().element.parentElement).toBe(document.body);
+    // Beside its trigger, where it inherits the host's theme, and shown in
+    // the top layer rather than teleported.
+    expect(menu().element.parentElement).toBe(button.element.parentElement);
+    expect(menu().attributes("popover")).toBe("manual");
+    expect(showPopover).toHaveBeenCalledOnce();
     expect(add).toHaveBeenCalledWith("pointerdown", expect.any(Function), true);
     // A parent re-render that hands over an equal list leaves the menu open.
     await wrapper.setProps({ items: [...items] });

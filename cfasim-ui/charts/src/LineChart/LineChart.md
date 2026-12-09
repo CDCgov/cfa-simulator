@@ -2762,14 +2762,20 @@ its full extent there.
 
 The chart menu (top-right) leads with Fullscreen, then Save PNG, Copy PNG,
 Save SVG, Copy SVG (the copy items write to the clipboard and are hidden when
-the page is not a secure context; a copy is reported through the chart's live
-region), then Download CSV. `menuItems` narrows the list to the keys given
+the page is not a secure context; a copy is confirmed beside the menu button
+and through the chart's live region), then Download CSV. `menuItems` narrows the list to the keys given
 (`fullscreen`, `save-png`, `copy-png`, `save-svg`, `copy-svg`, `csv`), always
 in that order. Fullscreen grows the chart to fill the browser
 window so the plot has more room. While expanded, a toolbar at the top keeps
 the save, copy and download items in its menu next to a close (✕) button:
 click it or press <kbd>Esc</kbd> to return to the inline size. Set
 `menu="false"` to hide the trigger entirely.
+
+The menu opens in the browser's top layer, beside its button in the DOM, so
+it inherits your theme tokens and no stacking context on the page can cover
+it. Every token it uses has a fallback, so it is legible on a page that
+defines none. A marker label that would run under the menu button flips to
+the other side of its line.
 
 #### Exporting at a set size
 
@@ -2783,13 +2789,29 @@ the next chart expanded opens at the same size. The reset button beside the
 fields clears it and goes back to filling the window. Touch screens always
 fill the window and leave the fields out. BarChart, Heatmap and
 ChoroplethMap have the same toolbar; on a map the size is the box of the map
-itself, with the title and legend above it, as in its exports.
+itself, and its exports add the title and legend above that.
 
-While expanded the chart is teleported to `<body>` so it reliably covers the
-viewport even when an ancestor uses `transform`, `filter`, `contain`, or
-establishes a stacking context. If your app doesn't mount at the document root
-(e.g. inside a shadow root or a dedicated overlay container), point
-`fullscreenTarget` at a CSS selector or element to teleport there instead.
+#### The expanded chart
+
+While expanded the chart sits in a modal `<dialog>` beside its place in the
+page. The browser draws a modal dialog in its top layer, so the chart covers
+the viewport even when an ancestor uses `transform`, `filter`, `contain`, or
+establishes a stacking context, and nothing on the page can be stacked over
+it. The rest of the page is inert while it is open: focus moves in with the
+menu button, <kbd>Tab</kbd> stays inside, and collapsing returns focus to
+where it was. `fullscreenTarget` (a CSS selector or element) teleports the
+dialog somewhere else, which is rarely needed.
+
+`v-model:fullscreen` follows the expanded state and sets it, for a page that
+shows something only while the chart is expanded (a legend, say) or expands
+the chart from its own button:
+
+```vue
+<LineChart
+  v-model:fullscreen="expanded"
+  :series="expanded ? labeledSeries : series"
+/>
+```
 
 ### Custom CSV download
 

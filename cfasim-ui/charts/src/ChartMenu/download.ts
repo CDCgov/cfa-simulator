@@ -45,6 +45,12 @@ function resolveVarExpression(expr: string): string {
 export interface SvgExportOptions {
   /** Fill painted behind the chart. Default: none (transparent). */
   background?: string;
+  /**
+   * Adds what the page draws outside the svg (a map's label overlay, an
+   * HTML legend) to the standalone copy. Called with the copy and the live
+   * svg; it may resize the copy through its `width`, `height` and `viewBox`.
+   */
+  compose?: (clone: SVGSVGElement, live: SVGSVGElement) => void;
 }
 
 /** Clone `svg` and inline the styles that don't survive a standalone render:
@@ -81,6 +87,8 @@ export function prepareSvgForExport(
     }
   });
 
+  options.compose?.(clone, svg);
+
   if (options.background) {
     const rect = document.createElementNS(svg.namespaceURI, "rect");
     rect.setAttribute("width", "100%");
@@ -99,6 +107,20 @@ export function svgToString(
 ): string {
   return new XMLSerializer().serializeToString(
     prepareSvgForExport(svg, options),
+  );
+}
+
+/** A size attribute `compose` set on the copy, else the live svg's size. */
+function exportLength(
+  clone: SVGSVGElement,
+  svg: SVGSVGElement,
+  side: "width" | "height",
+): number {
+  const composed = Number(clone.getAttribute(side));
+  if (composed > 0) return composed;
+  return (
+    svg[side].baseVal.value ||
+    (side === "width" ? svg.clientWidth : svg.clientHeight)
   );
 }
 
@@ -134,10 +156,11 @@ export async function svgToPngBlob(
   options: PngExportOptions = {},
 ): Promise<Blob> {
   const { scale = 2 } = options;
-  const w = svg.width.baseVal.value || svg.clientWidth;
-  const h = svg.height.baseVal.value || svg.clientHeight;
+  const clone = prepareSvgForExport(svg, options);
+  const w = exportLength(clone, svg, "width");
+  const h = exportLength(clone, svg, "height");
   const url = URL.createObjectURL(
-    new Blob([svgToString(svg, options)], {
+    new Blob([new XMLSerializer().serializeToString(clone)], {
       type: "image/svg+xml;charset=utf-8",
     }),
   );

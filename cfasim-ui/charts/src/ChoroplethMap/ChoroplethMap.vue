@@ -48,6 +48,8 @@ import type {
 } from "topojson-specification";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import { composeMapExport } from "./exportCompose.js";
+import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
 import {
@@ -479,12 +481,17 @@ const props = withDefaults(
      */
     renderer?: "svg" | "canvas";
     /**
-     * Where to teleport the map while expanded (the Expand menu item). A
-     * CSS selector or element; defaults to `body`. Moving it to the
-     * document root keeps `position: fixed` resolving against the viewport
-     * instead of being trapped by an ancestor's `transform`/`filter`/
-     * `contain`/`perspective` or stacking context. Set this when your app
-     * doesn't mount at the document root.
+     * Whether the map is expanded to fill the window. Use
+     * `v-model:fullscreen` to follow the menu's Fullscreen item and the
+     * close button, or to expand the map yourself.
+     */
+    fullscreen?: boolean;
+    /**
+     * Where to teleport the expanded map's dialog. A CSS selector or
+     * element; the dialog stays beside the map when unset. Rarely needed:
+     * the expanded map is a modal dialog in the browser's top layer, so no
+     * ancestor's `transform`, `overflow` or stacking context can trap or
+     * cover it.
      */
     fullscreenTarget?: string | HTMLElement;
     /**
@@ -652,8 +659,9 @@ watch(
   { immediate: true },
 );
 
-// The template root is a <Teleport>, so fallthrough attrs (class, style,
-// data-*, id…) can't auto-inherit — forward them onto the wrapper manually.
+// The template root is a ChartFullscreenHost, which moves the wrapper into
+// its dialog, so fallthrough attrs (class, style, data-*, id…) can't
+// auto-inherit: forward them onto the wrapper manually.
 defineOptions({ inheritAttrs: false });
 
 const emit = defineEmits<{
@@ -666,6 +674,8 @@ const emit = defineEmits<{
     state: { id: string; name: string; value?: number | string } | null,
   ): void;
   (e: "update:focus", focus: string | null): void;
+  /** The map expanded to fill the window, or collapsed. */
+  (e: "update:fullscreen", expanded: boolean): void;
 }>();
 
 type ChoroplethFeature = GeoJSON.Feature<
@@ -4944,6 +4954,9 @@ const discreteLegendItems = computed(() => {
 
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
+  requested: () => props.fullscreen,
+  onChange: (expanded) => emit("update:fullscreen", expanded),
+  label: "Expanded map",
   skipEscape: (event) => tooltipEscapes.has(event),
   // The size fields come with the menu: see ChartMenu's toolbar.
   sizable: () => Boolean(props.menu) && menuItems.value.length > 0,
@@ -4951,6 +4964,21 @@ const fullscreen = useChartFullscreen({
 
 const { announcement: menuAnnouncement, copy: copyToClipboard } =
   useCopyFeedback();
+
+// A saved or copied image carries what the page draws around the svg: the
+// state labels and cities, and the title and legend.
+function composeExport(clone: SVGSVGElement, live: SVGSVGElement) {
+  const stops: string[] = [];
+  for (let step = 0; step <= 10; step++)
+    stops.push(interpolateColor(step / 10));
+  composeMapExport(clone, live, {
+    overlay: cityOverlayRef.value,
+    header:
+      containerRef.value?.querySelector<HTMLElement>(".choropleth-header") ??
+      null,
+    gradientStops: stops,
+  });
+}
 
 const menuItems = computed<ChartMenuItem[]>(() => {
   const show = menuItemFilter(props.menuItems);
@@ -4966,6 +4994,7 @@ const menuItems = computed<ChartMenuItem[]>(() => {
       show,
       copy: copyToClipboard,
       svg: () => svgRef.value,
+      exportOptions: () => ({ compose: composeExport }),
       canvas: isCanvas.value ? () => canvasRef.value : undefined,
     }),
   );
@@ -5174,10 +5203,7 @@ watch(
 </script>
 
 <template>
-  <Teleport
-    :to="fullscreen.teleportTarget.value"
-    :disabled="!fullscreen.isFullscreen.value"
-  >
+  <ChartFullscreenHost v-bind="fullscreen.host.value">
     <div
       ref="containerRef"
       v-bind="$attrs"
@@ -5201,6 +5227,7 @@ watch(
         v-if="menu || fullscreen.isFullscreen.value"
         :items="menu ? menuItems : []"
         :is-fullscreen="fullscreen.isFullscreen.value"
+        :status="menuAnnouncement"
         @close="fullscreen.exit"
       >
         <template #toolbar>
@@ -5365,7 +5392,7 @@ watch(
         </template>
       </ChoroplethTooltip>
     </div>
-  </Teleport>
+  </ChartFullscreenHost>
 </template>
 
 <style scoped>

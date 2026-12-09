@@ -527,6 +527,11 @@ describe("LineChart", () => {
       menuItem(wrapper, "Fullscreen").action();
       await nextTick();
       expect(expanded()?.style.position).toBe("fixed");
+      // In a modal dialog beside the chart, which makes the page inert.
+      const dialog = expanded()!.closest("dialog")!;
+      expect(dialog.open).toBe(true);
+      expect(dialog.parentElement).not.toBe(document.body);
+      expect(wrapper.emitted("update:fullscreen")).toEqual([[true]]);
       expect(document.body.style.overflow).toBe("hidden");
       expect(document.querySelector(".chart-close-button")).not.toBeNull();
 
@@ -582,7 +587,35 @@ describe("LineChart", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       await nextTick();
       expect(expanded()).toBeNull();
+      // The dialog is gone, so a collapsed chart has no sibling beside it.
+      expect(document.querySelector("dialog")).toBeNull();
+      expect(wrapper.emitted("update:fullscreen")).toEqual([[true], [false]]);
       expect(document.body.style.overflow).toBe("auto");
+
+      // The `fullscreen` prop expands and collapses the chart too, and the
+      // dialog's own cancel (a back gesture) collapses it.
+      await wrapper.setProps({ fullscreen: true });
+      expect(expanded()).not.toBeNull();
+      await wrapper.setProps({ fullscreen: false });
+      expect(expanded()).toBeNull();
+      await wrapper.setProps({ fullscreen: true });
+      // A task later than the Escape the menu took above, whose cancel is
+      // left alone.
+      await new Promise((resolve) => setTimeout(resolve));
+      expanded()!
+        .closest("dialog")!
+        .dispatchEvent(new Event("cancel", { cancelable: true }));
+      await nextTick();
+      expect(expanded()).toBeNull();
+
+      // Expanded with the menu off, the close button is the only way back
+      // on a screen with no Escape key.
+      await wrapper.setProps({ fullscreen: false });
+      await wrapper.setProps({ menu: false, fullscreen: true });
+      await nextTick();
+      expect(expanded()).not.toBeNull();
+      expect(document.querySelector(".chart-close-button")).not.toBeNull();
+      expect(document.querySelector('[aria-label="Chart options"]')).toBeNull();
       wrapper.unmount();
       document.body.style.overflow = "";
     });
@@ -720,6 +753,21 @@ describe("LineChart", () => {
       expect(Number(labels[1].attributes("y"))).toBeGreaterThan(
         Number(labels[0].attributes("y")),
       );
+
+      // A label that would run under the menu trigger, in the chart's
+      // top-right corner, flips to the other side of its line.
+      const cornerLabel = (menu: boolean) =>
+        mount(LineChart, {
+          props: {
+            ...markerProps,
+            menu,
+            markers: [{ x: 8.2, label: "Forecast date" }],
+          },
+        })
+          .find('[data-testid="marker-label"]')
+          .attributes("text-anchor");
+      expect(cornerLabel(false)).toBe("start");
+      expect(cornerLabel(true)).toBe("end");
 
       const dragChart = mount(LineChart, {
         props: {

@@ -37,8 +37,13 @@ const props = withDefaults(
      * by a persistent close (✕) button that emits `close`.
      */
     isFullscreen?: boolean;
+    /**
+     * The result of a clipboard copy, shown beside the trigger for as long
+     * as it is set. The chart's live region announces the same text.
+     */
+    status?: string;
   }>(),
-  { forceDropdown: false, isFullscreen: false },
+  { forceDropdown: false, isFullscreen: false, status: "" },
 );
 
 const emit = defineEmits<{ (e: "close"): void }>();
@@ -82,10 +87,18 @@ const showToolbar = computed(
 );
 
 // A hand-rolled menu button (WAI-ARIA menu pattern) rather than a popover
-// library, so chart consumers do not bundle one. The menu is teleported to
-// <body> and positioned from the trigger's bounding rect: one anchor, one
-// placement (below, right-aligned, flipped above when out of room).
+// library, so chart consumers do not bundle one. The menu stays beside its
+// trigger in the DOM, so it inherits the host's theme tokens and sits inside
+// the expanded chart's modal dialog, and is shown as a manual popover: the
+// browser draws it in the top layer, above every stacking context and
+// positioned against the viewport whatever the ancestors do. It is placed
+// from the trigger's bounding rect: one anchor, one placement (below,
+// right-aligned, flipped above when out of room).
 const open = ref(false);
+// Without the Popover API there is no top layer, and an ancestor's transform
+// (the pinned toolbar's) would throw off viewport coordinates: the menu
+// hangs under its trigger instead.
+const anchored = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
@@ -99,7 +112,7 @@ const menuStyle = ref<CSSProperties>({});
 function positionMenu() {
   const trigger = triggerRef.value;
   const menu = menuRef.value;
-  if (!trigger || !menu) return;
+  if (!trigger || !menu || anchored.value) return;
   const anchor = trigger.getBoundingClientRect();
   const { width, height } = menu.getBoundingClientRect();
   let top = anchor.bottom + MENU_OFFSET;
@@ -138,8 +151,10 @@ function focusItem(index: number) {
 // `focus` is the item to focus once open; `null` focuses the menu itself
 // (pointer opens, so no item shows a focus ring until the keyboard is used).
 async function openMenu(focus: number | null) {
+  anchored.value = typeof HTMLElement.prototype.showPopover !== "function";
   open.value = true;
   await nextTick();
+  if (!anchored.value) menuRef.value?.showPopover();
   positionMenu();
   if (focus === null) menuRef.value?.focus();
   else focusItem(focus);
@@ -191,8 +206,7 @@ function onMenuKeydown(event: KeyboardEvent) {
       break;
     case "Tab":
       // Put focus back on the trigger before the default Tab action runs,
-      // so it lands on the element after the chart rather than wherever the
-      // teleported menu sat in the document.
+      // so it moves on from the trigger rather than through the items.
       closeMenu();
       break;
   }
@@ -259,6 +273,10 @@ watch(
     }"
     @focusout="onFocusOut"
   >
+    <!-- Seen, not read out: the chart's live region announces it. -->
+    <span v-if="status" class="chart-menu-status" aria-hidden="true">
+      {{ status }}
+    </span>
     <slot v-if="showToolbar" name="toolbar" />
     <!-- Single item: plain button -->
     <button
@@ -302,39 +320,37 @@ watch(
           <circle cx="13" cy="8" r="1.5" />
         </svg>
       </button>
-      <Teleport to="body">
-        <div
-          v-if="open"
-          :id="menuId"
-          ref="menuRef"
-          class="chart-menu-content"
-          :class="{ 'chart-menu-content--expanded': isFullscreen }"
-          role="menu"
-          :aria-labelledby="triggerId"
+      <div
+        v-if="open"
+        :id="menuId"
+        ref="menuRef"
+        class="chart-menu-content"
+        :class="{ 'chart-menu-content--anchored': anchored }"
+        :popover.attr="anchored ? null : 'manual'"
+        role="menu"
+        :aria-labelledby="triggerId"
+        tabindex="-1"
+        :style="menuStyle"
+        @keydown="onMenuKeydown"
+      >
+        <button
+          v-for="item in visibleItems"
+          :key="item.label"
+          type="button"
+          class="chart-menu-item"
+          role="menuitem"
           tabindex="-1"
-          :style="menuStyle"
-          @keydown="onMenuKeydown"
-          @focusout="onFocusOut"
+          :aria-pressed="item.ariaPressed"
+          @click="onItemClick(item)"
         >
-          <button
-            v-for="item in visibleItems"
-            :key="item.label"
-            type="button"
-            class="chart-menu-item"
-            role="menuitem"
-            tabindex="-1"
-            :aria-pressed="item.ariaPressed"
-            @click="onItemClick(item)"
-          >
-            <ChartMenuItemIcon
-              v-if="item.icon"
-              class="chart-menu-item-icon"
-              :icon="item.icon"
-            />
-            {{ item.label }}
-          </button>
-        </div>
-      </Teleport>
+          <ChartMenuItemIcon
+            v-if="item.icon"
+            class="chart-menu-item-icon"
+            :icon="item.icon"
+          />
+          {{ item.label }}
+        </button>
+      </div>
     </template>
     <!-- Expanded: the way back to the inline chart -->
     <button
@@ -405,7 +421,7 @@ watch(
   border-radius: 0.375em;
   background: var(--color-bg-0, #fff);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  color: var(--color-text-secondary);
+  color: var(--color-text-secondary, #555);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s;
@@ -422,26 +438,47 @@ watch(
 
 .chart-menu-button:hover {
   background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
-  color: var(--color-text);
+  color: var(--color-text, #212529);
 }
 
+/* Every token has a fallback, so the menu is legible on a host page that
+   defines none of them. `inset` and `margin` undo the popover defaults,
+   which would center it; the inline top and left place it. */
 .chart-menu-content {
   position: fixed;
+  inset: auto;
   z-index: 100;
   min-width: 180px;
+  margin: 0;
   padding: 0.375em;
-  background: var(--color-bg-0);
-  border: 1px solid var(--color-border);
+  background: var(--color-bg-0, #fff);
+  /* Set with the background, so an unthemed host page's own text color
+     (white on a dark band, say) cannot land on the white fallback. */
+  color: var(--color-text, #212529);
+  border: 1px solid var(--color-border, #d1d5db);
   border-radius: 0.5em;
   box-shadow:
     0 8px 16px -4px rgba(0, 0, 0, 0.15),
     0 2px 4px -2px rgba(0, 0, 0, 0.1);
   outline: none;
+  overflow: visible;
 }
 
-/* Teleported to <body>, so it has to clear the expanded chart itself. */
-.chart-menu-content--expanded {
-  z-index: calc(var(--cfasim-z-fullscreen, 1000) + 1);
+.chart-menu-content--anchored {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+}
+
+.chart-menu-status {
+  padding: 0.25em 0.625em;
+  border: 1px solid var(--color-border, #d1d5db);
+  border-radius: 0.375em;
+  background: var(--color-bg-0, #fff);
+  color: var(--color-text, #212529);
+  font-size: var(--font-size-sm, 0.875rem);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .chart-menu-item {
@@ -456,7 +493,7 @@ watch(
   background: none;
   color: inherit;
   font: inherit;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-sm, 0.875rem);
   text-align: left;
   cursor: pointer;
   user-select: none;
@@ -466,8 +503,23 @@ watch(
 
 .chart-menu-item:hover,
 .chart-menu-item:focus {
-  background: var(--color-primary);
+  background: var(--color-primary, #0057b7);
   color: white;
+}
+
+/* Forced colors replaces the background that marks the focused item. */
+@media (forced-colors: active) {
+  .chart-menu-item:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* The menu is a control for the screen, with nothing to say on paper. */
+@media print {
+  .chart-menu-trigger-area {
+    display: none;
+  }
 }
 
 .chart-menu-item-icon {

@@ -6,6 +6,7 @@ import {
   type NumberFormat,
 } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
 import {
   snap,
@@ -505,11 +506,14 @@ const valueGridStyle = computed(() =>
   resolveGridStyle(props.valueGrid, props.gridStyle),
 );
 
-// The template root is a <Teleport>, so fallthrough attrs (class, style,
-// data-*, id…) can't auto-inherit — forward them onto the wrapper manually.
+// The template root is a ChartFullscreenHost, which moves the wrapper into
+// its dialog, so fallthrough attrs (class, style, data-*, id…) can't
+// auto-inherit: forward them onto the wrapper manually.
 defineOptions({ inheritAttrs: false });
 
 const emit = defineEmits<{
+  /** The chart expanded to fill the window, or collapsed. */
+  (e: "update:fullscreen", expanded: boolean): void;
   (e: "hover", payload: ChartHoverPayload): void;
   (e: "update:hiddenSeries", hidden: string[]): void;
   /** Legend label under the pointer or focus, `null` when it leaves. */
@@ -2128,7 +2132,7 @@ const {
   isExportSized,
   drawnSize,
   fullscreenStyle,
-  teleportTarget,
+  fullscreenHost,
   exitFullscreen,
 } = useChartFoundation({
   width: () => props.width,
@@ -2146,6 +2150,8 @@ const {
   downloadLink: () => props.downloadLink,
   downloadButton: () => props.downloadButton,
   fullscreenTarget: () => props.fullscreenTarget,
+  fullscreen: () => props.fullscreen,
+  onFullscreenChange: (expanded) => emit("update:fullscreen", expanded),
   chartPadding: () => effectiveChartPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
@@ -2613,7 +2619,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
 </script>
 
 <template>
-  <Teleport :to="teleportTarget" :disabled="!isFullscreen">
+  <ChartFullscreenHost v-bind="fullscreenHost">
     <div
       ref="containerRef"
       v-bind="$attrs"
@@ -2625,10 +2631,13 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       :style="fullscreenStyle"
     >
       <div ref="widthProbeRef" />
+      <!-- Rendered while expanded even with `menu` off, with nothing but
+      the ✕ close button: the way back when `fullscreen` expanded it. -->
       <ChartMenu
-        v-if="menu"
-        :items="menuItems"
+        v-if="menu || isFullscreen"
+        :items="menu ? menuItems : []"
         :is-fullscreen="isFullscreen"
+        :status="menuAnnouncement"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -3089,7 +3098,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         {{ downloadButtonText }}
       </button>
     </div>
-  </Teleport>
+  </ChartFullscreenHost>
 </template>
 
 <style scoped>

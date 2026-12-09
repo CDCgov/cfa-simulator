@@ -84,6 +84,99 @@ test("features are one keyboard stop with tooltips, and Escape dismisses", async
   await expect(hoverTip).toBeHidden();
 });
 
+async function savedSvg(page: Page, map: ReturnType<Page["locator"]>) {
+  await map.getByRole("button", { name: "Chart options" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: "Save SVG" }).click(),
+  ]);
+  let xml = "";
+  for await (const chunk of await download.createReadStream()) xml += chunk;
+  return xml;
+}
+
+test("a saved image carries the labels, title and legend the page draws around the map", async ({
+  page,
+}) => {
+  await page.goto(
+    "./cfasim-ui/charts/choropleth-map#state-labels-state-labels",
+  );
+  const labeled = await mapAt(page, "state-labels-map");
+  await expect(
+    labeled.locator(".choropleth-state-label").first(),
+  ).toBeVisible();
+  const labeledXml = await savedSvg(page, labeled);
+  // The labels come from an overlay svg, with the styles its stylesheet
+  // gave them; their pointer targets stay behind.
+  expect(labeledXml).toMatch(
+    /<text[^>]*style="[^"]*fill:[^"]*"[^>]*>TX<\/text>/,
+  );
+  expect(labeledXml).not.toContain("choropleth-state-label-hit");
+  expect(labeledXml).toContain(">State abbreviations: inside where they fit");
+  // Sized for the map and the header above it.
+  const box = (await labeled.locator("> svg").first().boundingBox())!;
+  const height = Number(/^<svg[^>]* height="([\d.]+)"/.exec(labeledXml)![1]);
+  expect(height).toBeGreaterThan(box.height);
+
+  // A title that wraps on the page is drawn as the lines it wrapped into.
+  await labeled.evaluate((element) => (element.style.width = "300px"));
+  await expect
+    .poll(async () => (await labeled.boundingBox())!.width)
+    .toBeLessThan(301);
+  const titleLines = Array.from(
+    (await savedSvg(page, labeled)).matchAll(/<text[^>]*>([^<]{3,})<\/text>/g),
+    (match) => match[1],
+  );
+  expect(titleLines.length).toBeGreaterThan(1);
+  expect(titleLines.join(" ")).toBe(
+    "State abbreviations: inside where they fit, callouts elsewhere",
+  );
+
+  await page.goto("./cfasim-ui/charts/choropleth-map#tooltips");
+  const scaled = await mapAt(page, "tooltip-map");
+  const scaledXml = await savedSvg(page, scaled);
+  expect(scaledXml).toContain("<linearGradient");
+  expect(scaledXml).toContain(">US population (2020)</text>");
+  // The ticks are dimmed by their container, not by their own element.
+  expect(scaledXml).toMatch(/<text[^>]* opacity="0\.7"[^>]*>[\d.]+M<\/text>/);
+});
+
+test("an expanded map is a modal dialog with its tooltip inside", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/choropleth-map#tooltips");
+  const map = await mapAt(page, "tooltip-map");
+  const trigger = map.getByRole("button", { name: "Chart options" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+
+  const expanded = page.locator(".choropleth-wrapper.is-fullscreen");
+  await expect(expanded).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Expanded map" });
+  await expect(dialog).toBeVisible();
+
+  // Outside the dialog the tooltip would be inert and painted under it.
+  const texas = expanded.locator('path[data-feat-id="48"]');
+  const box = (await texas.boundingBox())!;
+  const tooltip = dialog.locator(".chart-tooltip-content", {
+    hasText: "Texas",
+  });
+  // Escape closes the tooltip and leaves the dialog, however often: a
+  // dialog stops honoring a prevented `cancel` after two in a row.
+  for (let round = 0; round < 3; round++) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await expect(expanded).toBeVisible();
+    await page.mouse.move(5, 300);
+  }
+  await page.keyboard.press("Escape");
+  await expect(expanded).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test.describe("forced colors", () => {
   test.use({ forcedColors: "active" });
 
