@@ -294,33 +294,45 @@ export function paramsToQuery<T extends object>(
   return query;
 }
 
+function parseQueryEntries<T extends object>(
+  query: Record<string, unknown>,
+  defaults: T,
+  codecs?: ParamCodecs,
+  codecPaths?: Set<string>,
+): Array<[string[], unknown]> {
+  const out: Array<[string[], unknown]> = [];
+  const paths =
+    codecPaths ?? (codecs ? new Set(Object.keys(codecs)) : undefined);
+  for (const [key, raw] of Object.entries(query)) {
+    if (typeof raw !== "string") continue;
+    const segments = decodeKey(key);
+    const codec = codecs?.[segments.join(".")];
+    if (codec) {
+      try {
+        out.push([segments, codec.deserialize(raw)]);
+      } catch {
+        // Malformed codec value: skip rather than corrupt the params.
+      }
+      continue;
+    }
+    // Drop descendants of a codec path; the codec owns the whole subtree.
+    if (paths && pathIsInsideAnyCodec(segments, paths)) continue;
+    const defaultLeaf = getAtSegments(defaults, segments);
+    // Drop unknown dotted keys so the params shape stays stable.
+    if (defaultLeaf === undefined) continue;
+    out.push([segments, deserialize(raw, defaultLeaf)]);
+  }
+  return out;
+}
+
 export function queryToParams<T extends object>(
   query: Record<string, unknown>,
   defaults: T,
   codecs?: ParamCodecs,
 ): Partial<T> {
   const result: Record<string, unknown> = {};
-  const codecPaths = codecs ? new Set(Object.keys(codecs)) : undefined;
-  for (const [key, raw] of Object.entries(query)) {
-    if (typeof raw !== "string") continue;
-    const segments = decodeKey(key);
-    const pathStr = segments.join(".");
-    const codec = codecs?.[pathStr];
-    if (codec) {
-      try {
-        setAtSegments(result, segments, codec.deserialize(raw), defaults);
-      } catch {
-        // Malformed codec value — skip rather than corrupt the params.
-      }
-      continue;
-    }
-    // Drop descendants of a codec path; the codec owns the whole subtree.
-    if (codecPaths && pathIsInsideAnyCodec(segments, codecPaths)) continue;
-    const defaultLeaf = getAtSegments(defaults, segments);
-    // Drop unknown dotted keys: matches the flat behavior and keeps the
-    // params shape stable.
-    if (defaultLeaf === undefined) continue;
-    setAtSegments(result, segments, deserialize(raw, defaultLeaf), defaults);
+  for (const [segments, value] of parseQueryEntries(query, defaults, codecs)) {
+    setAtSegments(result, segments, value, defaults);
   }
   return result as Partial<T>;
 }
@@ -470,26 +482,7 @@ export function useUrlParams<T extends object>(
   }
 
   function readOverrides(d: T): Array<[string[], unknown]> {
-    const out: Array<[string[], unknown]> = [];
-    for (const [key, raw] of Object.entries(readQuery())) {
-      if (typeof raw !== "string") continue;
-      const segments = decodeKey(key);
-      const pathStr = segments.join(".");
-      const codec = codecs?.[pathStr];
-      if (codec) {
-        try {
-          out.push([segments, codec.deserialize(raw)]);
-        } catch {
-          // skip malformed codec values
-        }
-        continue;
-      }
-      if (codecPaths && pathIsInsideAnyCodec(segments, codecPaths)) continue;
-      const defaultLeaf = getAtSegments(d, segments);
-      if (defaultLeaf === undefined) continue;
-      out.push([segments, deserialize(raw, defaultLeaf)]);
-    }
-    return out;
+    return parseQueryEntries(readQuery(), d, codecs, codecPaths);
   }
 
   let hydrated = false;
@@ -513,10 +506,6 @@ export function useUrlParams<T extends object>(
     apply(readOverrides(d), d);
   }
 
-  onMounted(() => {
-    hydrate();
-  });
-
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   watch(
@@ -539,6 +528,7 @@ export function useUrlParams<T extends object>(
     syncFromUrl();
   }
   onMounted(() => {
+    hydrate();
     if (route) {
       stopRouteWatch = watch(
         () => route.query,
@@ -552,6 +542,7 @@ export function useUrlParams<T extends object>(
   onUnmounted(() => {
     if (stopRouteWatch) stopRouteWatch();
     else window.removeEventListener("popstate", onPopState);
+    if (debounceTimer) clearTimeout(debounceTimer);
   });
 
   function reset(opts: ResetOptions = {}) {
@@ -564,10 +555,6 @@ export function useUrlParams<T extends object>(
       writeQuery({});
     }
   }
-
-  onUnmounted(() => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-  });
 
   return { reset, hydrate };
 }

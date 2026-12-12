@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { CheckboxIndicator, CheckboxRoot, useId } from "reka-ui";
+import { useId } from "vue";
+import { CheckboxIndicator, CheckboxRoot } from "reka-ui";
 import Hint from "../Hint/Hint.vue";
 import "../_internal/choice.css";
 

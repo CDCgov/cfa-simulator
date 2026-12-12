@@ -4635,85 +4635,71 @@ function rebuildPaths() {
   applyDcScale();
 }
 
-// Create / update / remove the county-borders mesh (theme.countyBorders).
-// Mirrors syncOutlinePath: kept separate from rebuildPaths so the mesh can
-// appear or disappear (a `--choropleth-county-borders` flip) without
-// rebuilding the feature tree. SVG: a path inserted below the state-borders
-// mesh and the exterior outline. Canvas: scene state for finishBasePass.
-function syncCountyBordersPath() {
-  // No features (e.g. hsas before the HSA mapping arrives) means a
-  // projection fitted to an empty collection and NaN paths — treat the
-  // mesh as absent until rebuildPaths runs with real data.
-  const m = featuresGeo.value.features.length ? countyBordersMesh.value : null;
-  const d = m ? pathGenerator.value(m) : null;
+function syncMeshPath(opts: {
+  mesh: GeoPermissibleObjects | null;
+  sceneKey: "countyBorders" | "hsaBorders" | "exterior";
+  className: string;
+  stroke: string | undefined;
+  getEl: () => SVGPathElement | null;
+  setEl: (el: SVGPathElement | null) => void;
+  before: () => ChildNode | null;
+  afterUpdate?: () => void;
+}) {
+  const mesh = featuresGeo.value.features.length ? opts.mesh : null;
+  const d = mesh ? pathGenerator.value(mesh) : null;
   if (isCanvas.value) {
     if (!scene) return;
-    scene.countyBorders = d ? new Path2D(d) : null;
+    scene[opts.sceneKey] = d ? new Path2D(d) : null;
     markBaseDirty();
     requestRedraw();
     return;
   }
   const baseG = baseGroupRef.value;
   if (!baseG) return;
+  let el = opts.getEl();
   if (!d) {
-    countyBordersPathEl?.remove();
-    countyBordersPathEl = null;
+    el?.remove();
+    opts.setEl(null);
     return;
   }
-  if (!countyBordersPathEl) {
-    const el = document.createElementNS(SVG_NS, "path") as SVGPathElement;
+  if (!el) {
+    el = document.createElementNS(SVG_NS, "path") as SVGPathElement;
     el.setAttribute("fill", "none");
     el.setAttribute("stroke-linejoin", "round");
     el.setAttribute("pointer-events", "none");
-    el.setAttribute("class", "choropleth-county-borders");
-    baseG.insertBefore(
-      el,
-      hsaBordersPathEl ?? bordersPathEl ?? outlinePathEl ?? null,
-    );
-    countyBordersPathEl = el;
+    el.setAttribute("class", opts.className);
+    baseG.insertBefore(el, opts.before());
+    opts.setEl(el);
   }
-  countyBordersPathEl.setAttribute("d", d);
-  countyBordersPathEl.setAttribute(
-    "stroke",
-    resolvedTheme.value.countyBorders!,
-  );
-  syncCountyBordersVisibility();
+  el.setAttribute("d", d);
+  el.setAttribute("stroke", opts.stroke!);
+  opts.afterUpdate?.();
   applyStrokeScale();
 }
 
-// Create / update / remove the HSA-borders mesh (theme.hsaBorders). Same
-// shape as syncCountyBordersPath; sits above the county mesh, below the
-// state-borders mesh and the outline. No LOD: on a county-interactive map
-// it is the data level's separator, not a detail layer.
+function syncCountyBordersPath() {
+  syncMeshPath({
+    mesh: countyBordersMesh.value,
+    sceneKey: "countyBorders",
+    className: "choropleth-county-borders",
+    stroke: resolvedTheme.value.countyBorders,
+    getEl: () => countyBordersPathEl,
+    setEl: (el) => (countyBordersPathEl = el),
+    before: () => hsaBordersPathEl ?? bordersPathEl ?? outlinePathEl ?? null,
+    afterUpdate: syncCountyBordersVisibility,
+  });
+}
+
 function syncHsaBordersPath() {
-  const m = featuresGeo.value.features.length ? hsaBordersMesh.value : null;
-  const d = m ? pathGenerator.value(m) : null;
-  if (isCanvas.value) {
-    if (!scene) return;
-    scene.hsaBorders = d ? new Path2D(d) : null;
-    markBaseDirty();
-    requestRedraw();
-    return;
-  }
-  const baseG = baseGroupRef.value;
-  if (!baseG) return;
-  if (!d) {
-    hsaBordersPathEl?.remove();
-    hsaBordersPathEl = null;
-    return;
-  }
-  if (!hsaBordersPathEl) {
-    const el = document.createElementNS(SVG_NS, "path") as SVGPathElement;
-    el.setAttribute("fill", "none");
-    el.setAttribute("stroke-linejoin", "round");
-    el.setAttribute("pointer-events", "none");
-    el.setAttribute("class", "choropleth-hsa-borders");
-    baseG.insertBefore(el, bordersPathEl ?? outlinePathEl ?? null);
-    hsaBordersPathEl = el;
-  }
-  hsaBordersPathEl.setAttribute("d", d);
-  hsaBordersPathEl.setAttribute("stroke", resolvedTheme.value.hsaBorders!);
-  applyStrokeScale();
+  syncMeshPath({
+    mesh: hsaBordersMesh.value,
+    sceneKey: "hsaBorders",
+    className: "choropleth-hsa-borders",
+    stroke: resolvedTheme.value.hsaBorders,
+    getEl: () => hsaBordersPathEl,
+    setEl: (el) => (hsaBordersPathEl = el),
+    before: () => bordersPathEl ?? outlinePathEl ?? null,
+  });
 }
 
 // LOD toggle for the county-borders mesh, cheap enough for the zoom-frame
@@ -4733,44 +4719,16 @@ function syncCountyBordersVisibility() {
   }
 }
 
-// Create / update / remove the exterior outline (theme.outline). Kept
-// separate from rebuildPaths so the outline can appear or disappear (a
-// `--choropleth-outline` flip) without rebuilding the feature tree. SVG:
-// a path appended after the borders mesh (hover-raised features go above
-// it, matching the borders behavior). Canvas: scene state for
-// finishBasePass.
 function syncOutlinePath() {
-  // With no features (e.g. hsas before the HSA mapping arrives) the
-  // projection was fitted to an empty collection and yields NaN paths;
-  // treat the outline as absent until rebuildPaths runs with real data.
-  const m = featuresGeo.value.features.length ? outlineMesh.value : null;
-  const d = m ? pathGenerator.value(m) : null;
-  if (isCanvas.value) {
-    if (!scene) return;
-    scene.exterior = d ? new Path2D(d) : null;
-    markBaseDirty();
-    requestRedraw();
-    return;
-  }
-  const baseG = baseGroupRef.value;
-  if (!baseG) return;
-  if (!d) {
-    outlinePathEl?.remove();
-    outlinePathEl = null;
-    return;
-  }
-  if (!outlinePathEl) {
-    const el = document.createElementNS(SVG_NS, "path") as SVGPathElement;
-    el.setAttribute("fill", "none");
-    el.setAttribute("stroke-linejoin", "round");
-    el.setAttribute("pointer-events", "none");
-    el.setAttribute("class", "choropleth-outline");
-    baseG.appendChild(el);
-    outlinePathEl = el;
-  }
-  outlinePathEl.setAttribute("d", d);
-  outlinePathEl.setAttribute("stroke", resolvedTheme.value.outline!);
-  applyStrokeScale();
+  syncMeshPath({
+    mesh: outlineMesh.value,
+    sceneKey: "exterior",
+    className: "choropleth-outline",
+    stroke: resolvedTheme.value.outline,
+    getEl: () => outlinePathEl,
+    setEl: (el) => (outlinePathEl = el),
+    before: () => null,
+  });
 }
 
 // Inputs of each imperative repaint, and the values the tree was last
@@ -5233,6 +5191,7 @@ watch(
       ref="containerRef"
       v-bind="$attrs"
       :class="[
+        'chart-wrapper',
         'choropleth-wrapper',
         {
           pannable: isPannable,
@@ -5434,8 +5393,6 @@ watch(
    */
   --choropleth-legend-bg: var(--color-bg-0, #fff);
 
-  position: relative;
-  width: 100%;
   /* Size container so the zoom hint can reposition on narrow maps. */
   container-type: inline-size;
 }

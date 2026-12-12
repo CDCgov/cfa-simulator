@@ -80,9 +80,6 @@ importers:
       d3-zoom:
         specifier: 3.0.0
         version: 3.0.0
-      reka-ui:
-        specifier: 2.10.1
-        version: 2.10.1(vue@3.5.46(typescript@6.0.3))
       topojson-client:
         specifier: 3.1.0
         version: 3.1.0
@@ -337,9 +334,6 @@ importers:
       '@cfasim-ui/wasm':
         specifier: workspace:*
         version: link:../cfasim-ui/wasm
-      reka-ui:
-        specifier: 2.10.1
-        version: 2.10.1(vue@3.5.46(typescript@6.0.3))
       us-atlas:
         specifier: 3.0.1
         version: 3.0.1

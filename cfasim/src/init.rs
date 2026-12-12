@@ -35,11 +35,6 @@ impl Template {
         }
     }
 
-    /// The `runtime` minijinja context variable; same values as `dir_name`.
-    fn runtime(&self) -> &str {
-        self.dir_name()
-    }
-
     /// Template directories applied in order; files in later layers replace
     /// files at the same path in earlier ones. `_server` holds the UI shared by
     /// the server templates, and python-server builds on the python package.
@@ -245,7 +240,7 @@ fn scaffold(
     }
 
     let env = build_env();
-    let runtime = template.runtime();
+    let runtime = template.dir_name();
 
     for (relative_path, content) in &templates {
         let output_path = render(&env, relative_path, name, runtime)

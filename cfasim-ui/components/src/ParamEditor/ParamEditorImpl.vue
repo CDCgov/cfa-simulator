@@ -1,17 +1,66 @@
+<script lang="ts">
+import { json as jsonLang } from "@codemirror/lang-json";
+import type { Extension } from "@codemirror/state";
+
+type Format = "json" | "toml" | "yaml";
+type Value = Record<string, unknown>;
+
+interface FormatCodec {
+  parse: (t: string) => Value;
+  stringify: (v: Value) => string;
+  language: () => Extension;
+}
+
+const codecs: Partial<Record<Format, FormatCodec>> = {
+  json: {
+    parse: (t) => JSON.parse(t) as Value,
+    stringify: (v) => JSON.stringify(v, null, 2),
+    language: () => jsonLang(),
+  },
+};
+
+const codecLoads: Partial<Record<Format, Promise<FormatCodec>>> = {};
+
+// YAML and TOML parsers + CodeMirror grammars load on demand so the default
+// JSON path skips ~42 KB gz of format libraries. Module-scoped so loaded
+// codecs are reused synchronously across subsequent mounts.
+function loadCodec(f: Format): Promise<FormatCodec> {
+  if (codecs[f]) return Promise.resolve(codecs[f]);
+  const load =
+    f === "yaml"
+      ? (codecLoads.yaml ??= import("./yamlFormat")
+          .then(({ yamlCodec }) => {
+            codecs.yaml = yamlCodec;
+            return yamlCodec;
+          })
+          .catch((err) => {
+            delete codecLoads.yaml;
+            throw err;
+          }))
+      : (codecLoads.toml ??= import("./tomlFormat")
+          .then(({ tomlCodec }) => {
+            codecs.toml = tomlCodec;
+            return tomlCodec;
+          })
+          .catch((err) => {
+            delete codecLoads.toml;
+            throw err;
+          }));
+  return load;
+}
+</script>
+
 <script setup lang="ts">
 import {
   ref,
-  computed,
+  shallowRef,
   watch,
   useTemplateRef,
   onMounted,
   onUnmounted,
 } from "vue";
-import { json as jsonLang } from "@codemirror/lang-json";
-import { yaml as yamlLang } from "@codemirror/lang-yaml";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import {
-  StreamLanguage,
   bracketMatching,
   defaultHighlightStyle,
   foldGutter,
@@ -20,7 +69,6 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { toml as tomlMode } from "@codemirror/legacy-modes/mode/toml";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { Compartment, EditorState } from "@codemirror/state";
 import {
@@ -35,14 +83,9 @@ import {
   lineNumbers,
   rectangularSelection,
 } from "@codemirror/view";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import Box from "../Box/Box.vue";
 import Button from "../Button/Button.vue";
 import SelectBox from "../SelectBox/SelectBox.vue";
-
-type Format = "json" | "toml" | "yaml";
-type Value = Record<string, unknown>;
 
 const props = withDefaults(
   defineProps<{
@@ -63,21 +106,33 @@ const formatOptions = [
   { value: "yaml", label: "YAML" },
 ];
 
-function serialize(v: Value, f: Format): string {
-  if (f === "json") return JSON.stringify(v, null, 2);
-  if (f === "yaml") return stringifyYaml(v);
-  return stringifyToml(v);
+function serialize(v: Value, f: Format): string | undefined {
+  return codecs[f]?.stringify(v);
 }
 
 function parse(t: string, f: Format): Value {
-  if (f === "json") return JSON.parse(t) as Value;
-  if (f === "yaml") return parseYaml(t) as Value;
-  return parseToml(t) as Value;
+  const codec = codecs[f];
+  if (!codec) throw new Error(`Format ${f} is still loading`);
+  return codec.parse(t);
 }
 
 const format = ref<Format>(props.format);
-const text = ref(serialize(props.value, format.value));
+const text = ref(serialize(props.value, format.value) ?? "");
 const error = ref("");
+const language = shallowRef<Extension>(codecs[format.value]?.language() ?? []);
+let formatSeq = 0;
+
+if (!codecs[format.value]) {
+  const initialFormat = format.value;
+  const seq = ++formatSeq;
+  void loadCodec(initialFormat).then((codec) => {
+    if (seq !== formatSeq || format.value !== initialFormat) return;
+    const seeded = codec.stringify(props.value);
+    lastSeeded = seeded;
+    if (!text.value) text.value = seeded;
+    language.value = codec.language();
+  });
+}
 
 // Clear a previously-surfaced parse error as soon as the text parses
 // cleanly again, so the user doesn't have to re-trigger Apply just to
@@ -107,7 +162,7 @@ watch(
   () => props.value,
   (v) => {
     const next = serialize(v, format.value);
-    if (next === lastSeeded) return;
+    if (next === undefined || next === lastSeeded) return;
     lastSeeded = next;
     text.value = next;
     error.value = "";
@@ -115,18 +170,28 @@ watch(
   { deep: true },
 );
 
-// Convert text between formats by round-tripping through `parse` →
+// Convert text between formats by round-tripping through `parse` ->
 // `serialize`. If the current text doesn't parse, we keep the old
 // format and surface the error.
-function onFormatChange(next: string) {
+async function onFormatChange(next: string) {
   const target = next as Format;
   if (target === format.value) return;
+  const sourceFormat = format.value;
+  const seq = ++formatSeq;
   try {
-    const parsed = parse(text.value, format.value);
-    text.value = serialize(parsed, target);
+    const [currentCodec, targetCodec] = await Promise.all([
+      loadCodec(sourceFormat),
+      loadCodec(target),
+    ]);
+    if (seq !== formatSeq) return;
+    const parsed = currentCodec.parse(text.value);
+    text.value = targetCodec.stringify(parsed);
+    lastSeeded = targetCodec.stringify(props.value);
     format.value = target;
+    language.value = targetCodec.language();
     error.value = "";
   } catch (e) {
+    if (seq !== formatSeq) return;
     error.value = `Cannot switch format: ${(e as Error).message}`;
   }
 }
@@ -183,58 +248,53 @@ onUnmounted(() => {
 // panel, lint and the autocompletion popup into the lazy chunk for
 // nothing. The list below is basicSetup without those packages, so there
 // is no in-editor Ctrl-F or selection-match highlighting.
-const language = computed(() =>
-  format.value === "json"
-    ? jsonLang()
-    : format.value === "yaml"
-      ? yamlLang()
-      : StreamLanguage.define(tomlMode),
-);
 const languageCompartment = new Compartment();
-const extensions = [
-  languageCompartment.of(language.value),
-  lineNumbers(),
-  highlightActiveLineGutter(),
-  highlightSpecialChars(),
-  history(),
-  foldGutter(),
-  drawSelection(),
-  dropCursor(),
-  EditorState.allowMultipleSelections.of(true),
-  indentOnInput(),
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-  bracketMatching(),
-  closeBrackets(),
-  rectangularSelection(),
-  crosshairCursor(),
-  highlightActiveLine(),
-  EditorState.tabSize.of(2),
-  indentUnit.of("  "),
-  EditorView.lineWrapping,
-  EditorView.updateListener.of((update) => {
-    if (update.docChanged) {
-      const doc = update.state.doc.toString();
-      if (doc !== text.value) text.value = doc;
-    }
-    if (update.focusChanged && !update.view.hasFocus) handleBlur();
-  }),
-  // Bind Cmd/Ctrl+S to Apply and stop the browser from intercepting it
-  // for its own "Save page as…" dialog.
-  keymap.of([
-    {
-      key: "Mod-s",
-      preventDefault: true,
-      run: () => {
-        handleApply();
-        return true;
+function createExtensions(): Extension[] {
+  return [
+    languageCompartment.of(language.value),
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    history(),
+    foldGutter(),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    indentOnInput(),
+    syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+    bracketMatching(),
+    closeBrackets(),
+    rectangularSelection(),
+    crosshairCursor(),
+    highlightActiveLine(),
+    EditorState.tabSize.of(2),
+    indentUnit.of("  "),
+    EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) {
+        const doc = update.state.doc.toString();
+        if (doc !== text.value) text.value = doc;
+      }
+      if (update.focusChanged && !update.view.hasFocus) handleBlur();
+    }),
+    // Bind Cmd/Ctrl+S to Apply and stop the browser from intercepting it
+    // for its own "Save page as…" dialog.
+    keymap.of([
+      {
+        key: "Mod-s",
+        preventDefault: true,
+        run: () => {
+          handleApply();
+          return true;
+        },
       },
-    },
-    ...closeBracketsKeymap,
-    ...defaultKeymap,
-    ...historyKeymap,
-    ...foldKeymap,
-  ]),
-];
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...foldKeymap,
+    ]),
+  ];
+}
 
 const editorHost = useTemplateRef<HTMLDivElement>("editorHost");
 let view: EditorView | undefined;
@@ -242,7 +302,10 @@ let view: EditorView | undefined;
 onMounted(() => {
   view = new EditorView({
     parent: editorHost.value!,
-    state: EditorState.create({ doc: text.value, extensions }),
+    state: EditorState.create({
+      doc: text.value,
+      extensions: createExtensions(),
+    }),
   });
 });
 onUnmounted(() => view?.destroy());
@@ -304,12 +367,17 @@ async function onFileChange(e: Event) {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
+  const seq = ++formatSeq;
   const raw = await file.text();
   const inferred = inferFormat(file.name);
+  const codec = await loadCodec(inferred);
+  if (seq !== formatSeq) return;
   format.value = inferred;
+  lastSeeded = codec.stringify(props.value);
+  language.value = codec.language();
   text.value = raw;
   try {
-    parse(raw, inferred);
+    codec.parse(raw);
     error.value = "";
   } catch (err) {
     error.value = (err as Error).message;
@@ -396,9 +464,7 @@ async function onFileChange(e: Event) {
 }
 
 .param-editor-cm :deep(.cm-scroller) {
-  font-family:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+  font-family: var(--font-family-mono);
 }
 
 .param-editor-error {

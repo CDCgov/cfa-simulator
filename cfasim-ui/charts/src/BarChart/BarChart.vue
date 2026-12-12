@@ -2641,7 +2641,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
     <div
       ref="containerRef"
       v-bind="$attrs"
-      class="bar-chart-wrapper"
+      class="chart-wrapper bar-chart-wrapper"
       :class="{
         'is-fullscreen': isFullscreen,
         'is-export-sized': isExportSized,
@@ -3101,7 +3101,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       </div>
       <a
         v-if="downloadLinkText"
-        class="bar-chart-download-link"
+        class="chart-download-link bar-chart-download-link"
         :href="csvHref!"
         :download="`${menuFilename()}.csv`"
       >
@@ -3110,7 +3110,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       <button
         v-if="downloadButtonText"
         type="button"
-        class="bar-chart-download-button"
+        class="chart-download-button bar-chart-download-button"
         @click="triggerCsvDownload"
       >
         {{ downloadButtonText }}
@@ -3118,49 +3118,3 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
     </div>
   </ChartFullscreenHost>
 </template>
-
-<style scoped>
-.legend-dim {
-  transition: opacity 120ms ease;
-}
-
-.legend-hoverable {
-  cursor: pointer;
-}
-
-.bar-chart-wrapper {
-  position: relative;
-  width: 100%;
-}
-
-.bar-chart-download-link {
-  display: block;
-  text-align: right;
-  font-size: var(--font-size-sm);
-  margin-top: 0.25em;
-}
-</style>
-
-<style>
-.bar-chart-download-button {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 0.5em;
-  padding: 0.5em 1em;
-  border: 1px solid var(--color-border);
-  border-radius: 0.25em;
-  background: var(--color-bg-0, #fff);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.bar-chart-download-button:hover {
-  background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
-}
-
-.bar-chart-download-button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-</style>

@@ -1156,7 +1156,7 @@ function toCsv(): string {
     <div
       ref="containerRef"
       v-bind="$attrs"
-      class="heatmap-wrapper"
+      class="chart-wrapper heatmap-wrapper"
       :class="{
         'is-fullscreen': isFullscreen,
         'is-export-sized': isExportSized,
@@ -1473,7 +1473,7 @@ function toCsv(): string {
       </div>
       <a
         v-if="downloadLinkText"
-        class="heatmap-download-link"
+        class="chart-download-link heatmap-download-link"
         :href="csvHref!"
         :download="`${menuFilename()}.csv`"
       >
@@ -1482,7 +1482,7 @@ function toCsv(): string {
       <button
         v-if="downloadButtonText"
         type="button"
-        class="heatmap-download-button"
+        class="chart-download-button heatmap-download-button"
         @click="triggerCsvDownload"
       >
         {{ downloadButtonText }}
@@ -1492,11 +1492,6 @@ function toCsv(): string {
 </template>
 
 <style scoped>
-.heatmap-wrapper {
-  position: relative;
-  width: 100%;
-}
-
 .heatmap-axis-label.is-clickable {
   cursor: pointer;
 }
@@ -1556,36 +1551,5 @@ function toCsv(): string {
 .heatmap-cell-button:focus-visible {
   outline: 2px solid var(--color-primary, #0057b7);
   outline-offset: -2px;
-}
-
-.heatmap-download-link {
-  display: block;
-  text-align: right;
-  font-size: var(--font-size-sm);
-  margin-top: 0.25em;
-}
-</style>
-
-<style>
-.heatmap-download-button {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 0.5em;
-  padding: 0.5em 1em;
-  border: 1px solid var(--color-border);
-  border-radius: 0.25em;
-  background: var(--color-bg-0, #fff);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.heatmap-download-button:hover {
-  background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
-}
-
-.heatmap-download-button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }
 </style>

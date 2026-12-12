@@ -6,7 +6,7 @@
 // us-atlas), each state capital + DC is correct, and metadata is consistent.
 import { createRequire } from "node:module";
 import { feature } from "topojson-client";
-import { geoContains, geoDistance } from "d3-geo";
+import { geoContains } from "d3-geo";
 import { usCities } from "../dist/us-cities.js";
 
 const require = createRequire(import.meta.url);

@@ -44,8 +44,8 @@ const PANIC = "Model panicked at src/lib.rs:21:9: rate must be <= 5, got 9";
 
 describe("wasmWorkerApi", () => {
   it("resolves by id and keeps the worker on ordinary errors", async () => {
-    const worker = FakeWorker.current();
     const ok = runWasm("m", "double", "2");
+    const worker = FakeWorker.current();
     const { id } = lastPosted(worker);
     worker.reply({ id: id + 1000, result: "ignored" });
     worker.reply({ id, result: 4 });

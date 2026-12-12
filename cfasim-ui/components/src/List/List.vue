@@ -3,9 +3,8 @@ import {
   CollapsibleContent,
   CollapsibleRoot,
   CollapsibleTrigger,
-  useId,
 } from "reka-ui";
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import Icon from "../Icon/Icon.vue";
 import Menu from "../Menu/Menu.vue";
 import type { MenuOption } from "../Menu/Menu.vue";
@@ -186,13 +185,15 @@ function itemActionName(item: ListOption, index: number) {
   return `${base}: ${item.label || index + 1}`;
 }
 
-function rowMenu(item: ListOption, index: number) {
-  const menu =
-    typeof props.itemMenu === "function"
-      ? props.itemMenu(item, index)
-      : props.itemMenu;
-  return menu?.length ? menu : undefined;
-}
+const rowMenus = computed(() =>
+  props.items.map((item, index) => {
+    const menu =
+      typeof props.itemMenu === "function"
+        ? props.itemMenu(item, index)
+        : props.itemMenu;
+    return menu?.length ? menu : undefined;
+  }),
+);
 </script>
 
 <template>
@@ -294,13 +295,13 @@ function rowMenu(item: ListOption, index: number) {
             </template>
           </OptionContent>
           <span
-            v-if="$slots.action || itemAction || rowMenu(item, index)"
+            v-if="$slots.action || itemAction || rowMenus[index]"
             class="ListActions"
           >
             <slot name="action" :item="item" :index="index">
               <Menu
-                v-if="rowMenu(item, index)"
-                :items="rowMenu(item, index)!"
+                v-if="rowMenus[index]"
+                :items="rowMenus[index]!"
                 :icon="itemAction ?? 'more_horiz'"
                 :label="itemActionName(item, index)"
                 :disabled="item.disabled"

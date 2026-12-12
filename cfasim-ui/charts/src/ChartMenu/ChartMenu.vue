@@ -19,8 +19,6 @@ export type { ChartMenuIcon };
 export interface ChartMenuItem {
   label: string;
   action: () => void;
-  /** Sets aria-pressed on the menu item — use for toggle-style items. */
-  ariaPressed?: boolean;
   /** Icon drawn before the label. */
   icon?: ChartMenuIcon;
   /** Only offered once mounted, where the clipboard is available. */
@@ -30,8 +28,6 @@ export interface ChartMenuItem {
 const props = withDefaults(
   defineProps<{
     items: ChartMenuItem[];
-    /** Force the dropdown style even when only one item is provided. */
-    forceDropdown?: boolean;
     /**
      * When the chart is expanded, the trigger stays visible and is joined
      * by a persistent close (✕) button that emits `close`.
@@ -43,7 +39,7 @@ const props = withDefaults(
      */
     status?: string;
   }>(),
-  { forceDropdown: false, isFullscreen: false, status: "" },
+  { isFullscreen: false, status: "" },
 );
 
 const emit = defineEmits<{ (e: "close"): void }>();
@@ -74,7 +70,7 @@ const visibleItems = computed(() => {
   return props.items.filter((item) => !item.needsClipboard);
 });
 
-const useDropdown = () => props.forceDropdown || visibleItems.value.length > 1;
+const useDropdown = () => visibleItems.value.length > 1;
 
 // The toolbar slot sizes the exports, so it needs something in the menu.
 // Touch screens leave it out: the expanded chart always fills them.
@@ -99,7 +95,6 @@ const open = ref(false);
 // (the pinned toolbar's) would throw off viewport coordinates: the menu
 // hangs under its trigger instead.
 const anchored = ref(false);
-const rootRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
 const triggerId = useId();
@@ -265,7 +260,6 @@ watch(
   <!-- menuItems or the clipboard check can leave nothing to offer. -->
   <div
     v-if="isFullscreen || visibleItems.length > 0"
-    ref="rootRef"
     class="chart-menu-trigger-area"
     :class="{
       'chart-menu-trigger-area--expanded': isFullscreen,
@@ -285,7 +279,6 @@ watch(
       class="chart-menu-button chart-menu-single"
       :aria-label="visibleItems[0].label"
       :title="visibleItems[0].label"
-      :aria-pressed="visibleItems[0].ariaPressed"
       @click="visibleItems[0].action"
     >
       <ChartMenuItemIcon
@@ -340,7 +333,6 @@ watch(
           class="chart-menu-item"
           role="menuitem"
           tabindex="-1"
-          :aria-pressed="item.ariaPressed"
           @click="onItemClick(item)"
         >
           <ChartMenuItemIcon
@@ -528,19 +520,54 @@ watch(
 </style>
 
 <style>
+.chart-wrapper {
+  position: relative;
+  width: 100%;
+}
+
 /* Reveal the menu button when the user hovers/focuses anywhere in the
-   chart. These reference the parent wrapper classes, so they can't be
-   scoped to ChartMenu. (In fullscreen the toolbar is always visible, so
-   no rule is needed there.) */
-.line-chart-wrapper:hover .chart-menu-button,
-.bar-chart-wrapper:hover .chart-menu-button,
-.heatmap-wrapper:hover .chart-menu-button,
-.choropleth-wrapper:hover .chart-menu-button,
-.line-chart-wrapper:focus-within .chart-menu-button,
-.bar-chart-wrapper:focus-within .chart-menu-button,
-.heatmap-wrapper:focus-within .chart-menu-button,
-.choropleth-wrapper:focus-within .chart-menu-button {
+   chart. In fullscreen the toolbar is always visible, so no rule is
+   needed there. */
+.chart-wrapper:hover .chart-menu-button,
+.chart-wrapper:focus-within .chart-menu-button {
   opacity: 1;
+}
+
+.chart-download-link {
+  display: block;
+  text-align: right;
+  font-size: var(--font-size-sm);
+  margin-top: 0.25em;
+}
+
+.chart-download-button {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.5em;
+  padding: 0.5em 1em;
+  border: 1px solid var(--color-border);
+  border-radius: 0.25em;
+  background: var(--color-bg-0, #fff);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.chart-download-button:hover {
+  background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
+}
+
+.chart-download-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.legend-dim {
+  transition: opacity 120ms ease;
+}
+
+.legend-hoverable {
+  cursor: pointer;
 }
 
 /* Expanded at a set size: mark the box an export captures. An outline, so

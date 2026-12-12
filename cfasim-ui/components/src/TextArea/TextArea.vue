@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
-import { useId } from "reka-ui";
+import { ref, useId, watch } from "vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import type { FieldProps } from "../_internal/field";
 import "../_internal/input.css";

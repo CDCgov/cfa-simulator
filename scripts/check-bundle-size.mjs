@@ -39,9 +39,10 @@ const SCENARIOS = [
     pkg: "@cfasim-ui/components",
     imports: ["ParamEditor"],
     limit: 12 * KB,
-    // The editor itself (CodeMirror + YAML/TOML) loads on first mount; its
-    // format SelectBox carries the Hint tooltip chunk with it.
-    lazyChunks: 2,
+    // The editor itself (CodeMirror + JSON) loads on first mount; its format
+    // SelectBox carries the Hint tooltip chunk, and YAML/TOML load on demand
+    // when switched to.
+    lazyChunks: 4,
     lazyLimit: 200 * KB,
   },
   {
@@ -67,7 +68,7 @@ const SCENARIOS = [
     pkg: "@cfasim-ui/components",
     imports: "*",
     limit: 90 * KB,
-    lazyChunks: 4,
+    lazyChunks: 6,
   },
   {
     name: "charts: DataTable only",
@@ -116,7 +117,7 @@ const SCENARIOS = [
     name: "charts: everything",
     pkg: "@cfasim-ui/charts",
     imports: "*",
-    limit: 131 * KB,
+    limit: 116 * KB,
     lazyChunks: 0,
   },
 ];
@@ -131,7 +132,7 @@ const CSS_LIMITS = [
   {
     name: "@cfasim-ui/charts CSS",
     path: "cfasim-ui/charts/dist/index.css",
-    limit: 18 * KB,
+    limit: 16 * KB,
   },
   {
     name: "@cfasim-ui/theme (all CSS)",

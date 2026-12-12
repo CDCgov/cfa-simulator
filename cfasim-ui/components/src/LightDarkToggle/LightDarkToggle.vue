@@ -1,13 +1,16 @@
 <script lang="ts">
-import { ref } from "vue";
+import { ref, type Component } from "vue";
 import { COLOR_SCHEME_STORAGE_KEY } from "@cfasim-ui/shared/colorScheme";
+import ContrastSvg from "@material-symbols/svg-400/outlined/contrast.svg?component";
+import DarkModeSvg from "@material-symbols/svg-400/outlined/dark_mode.svg?component";
+import LightModeSvg from "@material-symbols/svg-400/outlined/light_mode.svg?component";
 
 export type ColorScheme = "auto" | "light" | "dark";
 
-const ICONS: Record<ColorScheme, string> = {
-  auto: "contrast",
-  light: "light_mode",
-  dark: "dark_mode",
+const ICONS: Record<ColorScheme, Component> = {
+  auto: ContrastSvg,
+  light: LightModeSvg,
+  dark: DarkModeSvg,
 };
 
 function nextScheme(current: ColorScheme, systemDark: boolean): ColorScheme {
@@ -48,7 +51,7 @@ const scheme = ref<ColorScheme>("auto");
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from "vue";
-import Icon from "../Icon/Icon.vue";
+import SvgIcon from "../_internal/SvgIcon.vue";
 
 const mql = window.matchMedia("(prefers-color-scheme: dark)");
 const systemDark = ref(mql.matches);
@@ -89,14 +92,14 @@ function cycle() {
     @click="cycle"
   >
     <template v-if="scheme === 'auto'">
-      <Icon
+      <SvgIcon
         class="resolved-icon"
-        :icon="systemDark ? ICONS.dark : ICONS.light"
+        :svg="systemDark ? ICONS.dark : ICONS.light"
         size="sm"
       />
-      <Icon class="auto-icon" :icon="ICONS.auto" size="sm" />
+      <SvgIcon class="auto-icon" :svg="ICONS.auto" size="sm" />
     </template>
-    <Icon v-else :icon="ICONS[scheme]" size="sm" />
+    <SvgIcon v-else :svg="ICONS[scheme]" size="sm" />
   </button>
 </template>
 

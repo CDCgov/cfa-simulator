@@ -3,6 +3,7 @@ import type { CSSProperties } from "vue";
 import { computed } from "vue";
 import { getIconComponent, warnMissingIcon } from "./registry";
 import { registerDefaultIcons } from "./defaultIcons";
+import "../_internal/icon.css";
 
 // Driven from setup (a retained code path) so the base set survives
 // tree-shaking; idempotent, so the per-instance call is effectively free.
@@ -60,45 +61,3 @@ const svg = computed(() => {
     <component :is="svg" v-if="svg" />
   </span>
 </template>
-
-<style>
-.Icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  color: inherit;
-}
-
-.Icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  fill: currentColor;
-}
-
-.Icon[data-size="sm"] {
-  width: 20px;
-  height: 20px;
-}
-.Icon[data-size="md"] {
-  width: 24px;
-  height: 24px;
-}
-.Icon[data-size="lg"] {
-  width: 28px;
-  height: 28px;
-}
-.Icon[data-size="xl"] {
-  width: 32px;
-  height: 32px;
-}
-
-.Icon[data-inline="true"] {
-  width: 1em;
-  height: 1em;
-  vertical-align: -0.125em;
-}
-</style>

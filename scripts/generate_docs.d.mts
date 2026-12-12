@@ -5,6 +5,14 @@ export type ComponentEntry = readonly [
   docPath: string,
 ];
 
+export interface ComponentDoc {
+  name: string;
+  slug: string;
+  outDir: "components" | "charts";
+}
+
+export const componentDocs: readonly ComponentDoc[];
+
 export const components: readonly ComponentEntry[];
 
 export function regenerateComponent(

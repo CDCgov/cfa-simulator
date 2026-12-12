@@ -52,7 +52,6 @@ import {
   parseDate,
   isDateXAxis,
   toNumericX,
-  measureText,
   textWidthOrEstimate,
   tickLabelsFit,
   useChartFontFamily,
@@ -2341,8 +2340,6 @@ const MENU_CORNER = { width: 44, height: 40 };
 const ZOOM_RESET_WIDTH = 32;
 /** Vertical gap between stacked label rows. */
 const MARKER_LABEL_ROW_GAP = 3;
-/** Estimated character width as a fraction of the label font size. */
-const MARKER_LABEL_CHAR_FACTOR = 0.6;
 /** Gap between a dragged marker's value readout and the line / x axis. */
 const MARKER_VALUE_GAP = 4;
 /** Height of the invisible drag strip under a draggable marker's label. */
@@ -2357,11 +2354,11 @@ function markerTextWidth(
   fontSize: number,
   fontWeight: string | number = 600,
 ): number {
-  const measured = measureText(
+  return textWidthOrEstimate(
     text,
     `${fontWeight} ${fontSize}px ${chartFontFamily.value}`,
+    fontSize,
   );
-  return measured ?? text.length * fontSize * MARKER_LABEL_CHAR_FACTOR;
 }
 
 /** The current x shown above the x axis while a marker is dragged. */
@@ -2926,7 +2923,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
     <div
       ref="containerRef"
       v-bind="$attrs"
-      class="line-chart-wrapper"
+      class="chart-wrapper line-chart-wrapper"
       :class="{
         'is-fullscreen': isFullscreen,
         'is-export-sized': isExportSized,
@@ -3589,7 +3586,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
       </div>
       <a
         v-if="downloadLinkText"
-        class="line-chart-download-link"
+        class="chart-download-link line-chart-download-link"
         :href="csvHref!"
         :download="`${menuFilename()}.csv`"
       >
@@ -3598,7 +3595,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
       <button
         v-if="downloadButtonText"
         type="button"
-        class="line-chart-download-button"
+        class="chart-download-button line-chart-download-button"
         @click="triggerCsvDownload"
       >
         {{ downloadButtonText }}
@@ -3608,26 +3605,6 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.legend-dim {
-  transition: opacity 120ms ease;
-}
-
-.legend-hoverable {
-  cursor: pointer;
-}
-
-.line-chart-wrapper {
-  position: relative;
-  width: 100%;
-}
-
-.line-chart-download-link {
-  display: block;
-  text-align: right;
-  font-size: var(--font-size-sm);
-  margin-top: 0.25em;
-}
-
 .line-chart-marker-pill {
   transition: filter 120ms;
 }
@@ -3652,30 +3629,6 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
 
 .line-chart-marker-hit:focus-visible {
   outline: 2px solid var(--color-primary, #0057b7);
-  outline-offset: 2px;
-}
-</style>
-
-<style>
-.line-chart-download-button {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 0.5em;
-  padding: 0.5em 1em;
-  border: 1px solid var(--color-border);
-  border-radius: 0.25em;
-  background: var(--color-bg-0, #fff);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.line-chart-download-button:hover {
-  background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
-}
-
-.line-chart-download-button:focus-visible {
-  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 </style>

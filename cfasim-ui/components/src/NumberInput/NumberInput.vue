@@ -6,14 +6,9 @@ import {
   onMounted,
   onBeforeUnmount,
   getCurrentInstance,
-} from "vue";
-import {
-  SliderRoot,
-  SliderTrack,
-  SliderRange,
-  SliderThumb,
   useId,
-} from "reka-ui";
+} from "vue";
+import { SliderRoot, SliderTrack, SliderRange, SliderThumb } from "reka-ui";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import { layoutSliderLabels } from "./sliderLabels";

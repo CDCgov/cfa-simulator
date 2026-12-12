@@ -16,3 +16,9 @@ testpaths = ["src"]
 
 [tool.ruff]
 # target-version is inferred from project.requires-python
+{% if local_ui_dir and runtime == "python-server" %}
+# e2e only: resolve cfasim-model from the local working tree instead of PyPI
+# (mirrors the rust template's [patch.crates-io]).
+[tool.uv.sources]
+cfasim-model = { path = "{{ local_ui_dir }}/cfasim-model-py", editable = true }
+{% endif %}

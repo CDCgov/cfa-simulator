@@ -69,6 +69,9 @@ describe("SidebarLayout", () => {
         },
       },
     });
+    await vi.waitFor(() => {
+      expect(wrapper.findAll("[role='tab']")).toHaveLength(3);
+    });
     const target = wrapper.findAll("[role='tab']")[2];
     await target.trigger("mousedown");
     await target.trigger("focus");
@@ -88,9 +91,11 @@ describe("SidebarLayout", () => {
         },
       },
     });
-    expect(routed.findAll("[role='tab']")[1].attributes("data-state")).toBe(
-      "active",
-    );
+    await vi.waitFor(() => {
+      expect(routed.findAll("[role='tab']")[1].attributes("data-state")).toBe(
+        "active",
+      );
+    });
   });
 
   it("toggles inert between the sidebar and expand button on collapse", async () => {

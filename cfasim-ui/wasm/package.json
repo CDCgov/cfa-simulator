@@ -13,7 +13,8 @@
     "access": "public"
   },
   "files": [
-    "src"
+    "src",
+    "!src/**/*.test.ts"
   ],
   "exports": {
     ".": "./src/index.ts",

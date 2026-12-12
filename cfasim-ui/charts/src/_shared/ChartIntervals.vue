@@ -134,9 +134,3 @@ const items = computed<RenderedInterval[]>(() => {
     </g>
   </g>
 </template>
-
-<style scoped>
-.legend-dim {
-  transition: opacity 120ms ease;
-}
-</style>

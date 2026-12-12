@@ -70,10 +70,15 @@ function newWorker(): Worker {
   return w;
 }
 
-let worker = newWorker();
+let worker: Worker | null = null;
+
+function getWorker(): Worker {
+  worker ??= newWorker();
+  return worker;
+}
 
 function restartWorker(): void {
-  worker.terminate();
+  worker?.terminate();
   workerDeadError = null;
   worker = newWorker();
 }
@@ -132,7 +137,7 @@ function replaceWorker(
       pending.delete(id);
       entry.reject(error);
     } else {
-      worker.postMessage(entry.message);
+      getWorker().postMessage(entry.message);
     }
   }
 }
@@ -158,7 +163,7 @@ function post(call: Omit<WorkerMessage, "id">): Promise<unknown> {
     const message: WorkerMessage = { id: ++lastId, ...call };
     pending.set(message.id, { message, resolve, reject });
     try {
-      worker.postMessage(message);
+      getWorker().postMessage(message);
     } catch (error) {
       // A value that cannot be cloned, such as a function.
       pending.delete(message.id);

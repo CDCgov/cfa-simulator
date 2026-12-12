@@ -1,5 +1,4 @@
-import { computed } from "vue";
-import { useId } from "reka-ui";
+import { computed, useId } from "vue";
 
 /** Props shared by every labeled form field. */
 export interface FieldProps {

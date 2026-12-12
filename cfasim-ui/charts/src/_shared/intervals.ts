@@ -6,6 +6,7 @@
 
 import type { ChartData } from "./axes.js";
 import type { BlendMode } from "./chartProps.js";
+import { formatDashPattern } from "./lineMark.js";
 
 /**
  * Visual styling for interval whiskers. Every field is optional: a
@@ -118,10 +119,7 @@ export interface ResolvedIntervalStyle {
 export function resolveIntervalDash(
   dash: string | number | readonly number[] | undefined,
 ): string | undefined {
-  if (dash === undefined) return undefined;
-  if (typeof dash === "number") return `${dash} ${dash}`;
-  if (typeof dash === "string") return dash;
-  return dash.join(" ");
+  return formatDashPattern(dash, true);
 }
 
 /**

@@ -4,6 +4,8 @@
  * `GridStyle`; the chart-level `gridStyle` supplies defaults under it.
  */
 
+import { formatDashPattern } from "./lineMark.js";
+
 /** Named dash patterns, scaled to the line width. */
 export type GridLineStyle = "solid" | "dashed" | "dotted";
 
@@ -56,13 +58,10 @@ export function gridDash(
   lineWidth: number,
 ): Pick<ResolvedGridStyle, "lineDash" | "lineCap"> {
   if (lineDash !== undefined) {
-    const dash =
-      typeof lineDash === "number"
-        ? `${lineDash} ${lineDash}`
-        : typeof lineDash === "string"
-          ? lineDash
-          : lineDash.join(" ");
-    return { lineDash: dash, lineCap: "butt" };
+    return {
+      lineDash: formatDashPattern(lineDash, true),
+      lineCap: "butt",
+    };
   }
   const w = Math.max(lineWidth, 0.5);
   switch (lineStyle) {

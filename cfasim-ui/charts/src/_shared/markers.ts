@@ -6,6 +6,7 @@
  */
 
 import type { BlendMode, LabelStyle } from "./chartProps.js";
+import { formatDashPattern } from "./lineMark.js";
 
 export interface ChartMarker {
   /**
@@ -125,11 +126,7 @@ export interface ChartMarkerDragPayload {
 
 /** Resolve a marker's `dashed`/`dash` fields to a stroke-dasharray. */
 export function markerDashArray(m: ChartMarker): string | undefined {
-  if (m.dash != null) {
-    if (typeof m.dash === "string") return m.dash;
-    if (typeof m.dash === "number") return String(m.dash);
-    return m.dash.join(" ");
-  }
+  if (m.dash != null) return formatDashPattern(m.dash);
   return m.dashed === false ? undefined : "4 4";
 }
 

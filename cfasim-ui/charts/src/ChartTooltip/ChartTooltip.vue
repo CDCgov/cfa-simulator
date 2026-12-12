@@ -1,11 +1,5 @@
 <script setup lang="ts">
-import {
-  PopoverRoot,
-  PopoverAnchor,
-  PopoverPortal,
-  PopoverContent,
-} from "reka-ui";
-import { useChartFloatTarget } from "../_shared/useChartFullscreen.js";
+import { onBeforeUnmount, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -26,65 +20,68 @@ const props = withDefaults(
   },
 );
 
-// The expanded chart's dialog while there is one: a popover portaled to
-// <body> would be inert and painted under it.
-const floatTarget = useChartFloatTarget();
-
-defineEmits<{
+const emit = defineEmits<{
   /** Fired in click mode when user dismisses the tooltip */
   (e: "close"): void;
 }>();
+
+const contentRef = ref<HTMLElement | null>(null);
+
+function onPointerDown(event: PointerEvent) {
+  const target = event.target;
+  if (
+    target instanceof Node &&
+    contentRef.value &&
+    contentRef.value.contains(target)
+  ) {
+    return;
+  }
+  emit("close");
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.key === "Escape" && !event.defaultPrevented) emit("close");
+}
+
+function removeDismissListeners() {
+  if (typeof document === "undefined") return;
+  document.removeEventListener("pointerdown", onPointerDown, true);
+  document.removeEventListener("keydown", onKeyDown, true);
+}
+
+watch(
+  () => props.mode === "click" && props.open,
+  (active) => {
+    if (typeof document === "undefined") return;
+    if (active) {
+      document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("keydown", onKeyDown, true);
+    } else {
+      removeDismissListeners();
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(removeDismissListeners);
 </script>
 
 <template>
-  <!-- Hover mode: lightweight CSS-positioned div -->
   <div
-    v-if="mode === 'hover' && open"
+    v-if="open"
+    ref="contentRef"
     class="chart-tooltip-content"
     :style="{
       position: 'absolute',
       left: `${x + sideOffset}px`,
       top: `${y}px`,
       transform: 'translateY(-50%)',
+      pointerEvents: mode === 'click' ? 'auto' : undefined,
     }"
   >
     <slot />
   </div>
-
-  <!-- Click mode: reka-ui Popover for dismiss-on-outside-click -->
-  <template v-else-if="mode === 'click'">
-    <PopoverRoot :open="open">
-      <PopoverAnchor as-child>
-        <div
-          class="chart-tooltip-anchor"
-          :style="{ left: `${x}px`, top: `${y}px` }"
-        />
-      </PopoverAnchor>
-      <PopoverPortal :to="floatTarget">
-        <PopoverContent
-          v-if="open"
-          class="chart-tooltip-content"
-          side="right"
-          :side-offset="sideOffset"
-          update-position-strategy="always"
-          @pointer-down-outside="$emit('close')"
-          @escape-key-down="$emit('close')"
-        >
-          <slot />
-        </PopoverContent>
-      </PopoverPortal>
-    </PopoverRoot>
-  </template>
 </template>
-
-<style scoped>
-.chart-tooltip-anchor {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-</style>
 
 <style>
 .chart-tooltip-content {

@@ -23,6 +23,18 @@ pub fn detect_or_fail(dir: &Path) -> anyhow::Result<Project> {
     })
 }
 
+/// Detect whether `dir` is a Python or Rust project from its manifest;
+/// Python wins when both manifests exist.
+pub fn detect_kind(dir: &Path) -> Option<Kind> {
+    if dir.join("pyproject.toml").is_file() {
+        Some(Kind::Python)
+    } else if dir.join("Cargo.toml").is_file() {
+        Some(Kind::Rust)
+    } else {
+        None
+    }
+}
+
 /// Detect a cfasim project rooted at `dir`. Returns `None` if `dir` isn't a
 /// cfasim project (no `package.json` with a `cfasim-ui` dep) or doesn't match
 /// either of the python/rust template shapes.
@@ -32,13 +44,7 @@ pub fn detect(dir: &Path) -> Option<Project> {
     if !has_dep(&value, "cfasim-ui") {
         return None;
     }
-    let kind = if dir.join("pyproject.toml").is_file() {
-        Kind::Python
-    } else if dir.join("Cargo.toml").is_file() {
-        Kind::Rust
-    } else {
-        return None;
-    };
+    let kind = detect_kind(dir)?;
     let has_playwright = [
         "playwright.config.ts",
         "playwright.config.js",

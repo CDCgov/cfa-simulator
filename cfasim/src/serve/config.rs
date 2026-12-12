@@ -56,12 +56,9 @@ impl WorkerSpec {
 
 /// Which runtime a project directory uses; python wins when both manifests exist.
 pub fn detect_runtime(dir: &Path) -> Option<Runtime> {
-    if dir.join("pyproject.toml").is_file() {
-        Some(Runtime::Python)
-    } else if dir.join("Cargo.toml").is_file() {
-        Some(Runtime::Rust)
-    } else {
-        None
+    match crate::project::detect_kind(dir)? {
+        crate::project::Kind::Python => Some(Runtime::Python),
+        crate::project::Kind::Rust => Some(Runtime::Rust),
     }
 }
 

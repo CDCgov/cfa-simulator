@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { SwitchRoot, SwitchThumb, useId } from "reka-ui";
+import { useId } from "vue";
+import { SwitchRoot, SwitchThumb } from "reka-ui";
 import Hint from "../Hint/Hint.vue";
 
 const model = defineModel<boolean>();

@@ -12,7 +12,10 @@ import {
   ComboboxViewport,
 } from "reka-ui";
 import { computed, nextTick, ref, watch } from "vue";
-import Icon from "../Icon/Icon.vue";
+import CheckSvg from "@material-symbols/svg-400/outlined/check.svg?component";
+import CloseSvg from "@material-symbols/svg-400/outlined/close.svg?component";
+import ArrowDownSvg from "@material-symbols/svg-400/outlined/keyboard_arrow_down.svg?component";
+import SvgIcon from "../_internal/SvgIcon.vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import { useField, type FieldProps } from "../_internal/field";
 import "../_internal/input.css";
@@ -98,7 +101,7 @@ function onInputKeydown(event: KeyboardEvent) {
                 :aria-label="`Remove ${opt.label}`"
                 @click="remove(opt.value)"
               >
-                <Icon icon="close" :size="14" />
+                <SvgIcon :svg="CloseSvg" :size="14" />
               </button>
             </li>
           </ul>
@@ -114,7 +117,7 @@ function onInputKeydown(event: KeyboardEvent) {
           aria-label="Toggle options"
         >
           <span class="multi-select-icon" aria-hidden="true">
-            <Icon icon="keyboard_arrow_down" :size="16" />
+            <SvgIcon :svg="ArrowDownSvg" :size="16" />
           </span>
         </ComboboxTrigger>
       </ComboboxAnchor>
@@ -137,7 +140,7 @@ function onInputKeydown(event: KeyboardEvent) {
             >
               <span>{{ opt.label }}</span>
               <ComboboxItemIndicator class="cfasim-listbox-indicator">
-                <Icon icon="check" :size="14" />
+                <SvgIcon :svg="CheckSvg" :size="14" />
               </ComboboxItemIndicator>
             </ComboboxItem>
           </ComboboxViewport>

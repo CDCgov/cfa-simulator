@@ -75,9 +75,6 @@ fn print_hint(latest: &str) {
 }
 
 pub fn maybe_print_update_hint() {
-    if std::env::var_os("CFASIM_COMMAND").is_some() {
-        return;
-    }
     if is_ci::cached() {
         return;
     }

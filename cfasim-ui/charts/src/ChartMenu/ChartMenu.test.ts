@@ -121,10 +121,13 @@ describe("ChartMenu", () => {
     const toolbar = () =>
       h(ChartSizeControls, { size: { width: 1216.4, height: 712 } });
     const mountExpanded = (
-      items = [{ label: "Save PNG", action: vi.fn() }],
+      items = [
+        { label: "Save PNG", action: vi.fn() },
+        { label: "Save SVG", action: vi.fn() },
+      ],
     ) => {
       const expanded = mount(ChartMenu, {
-        props: { items, isFullscreen: true, forceDropdown: true },
+        props: { items, isFullscreen: true },
         slots: { toolbar },
         attachTo: document.body,
       });

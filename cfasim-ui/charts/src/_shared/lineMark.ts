@@ -22,6 +22,19 @@ export type DotShape =
 /** SVG `stroke-dasharray`: the raw string, one number, or a list of numbers. */
 export type DashPattern = string | number | readonly number[];
 
+/** Format a `DashPattern` into an SVG `stroke-dasharray` string. */
+export function formatDashPattern(
+  dash: DashPattern | undefined,
+  repeatNumber = false,
+): string | undefined {
+  if (dash == null) return undefined;
+  if (typeof dash === "string") return dash;
+  if (typeof dash === "number") {
+    return repeatNumber ? `${dash} ${dash}` : String(dash);
+  }
+  return dash.join(" ");
+}
+
 /**
  * Resolve `dash` / `dashed` to a `stroke-dasharray`. `dash` wins; a bare
  * `dashed` falls back to the chart's own default pattern.
@@ -30,11 +43,8 @@ export function lineDashArray(
   style: { dash?: DashPattern; dashed?: boolean },
   fallback: string,
 ): string | undefined {
-  const { dash } = style;
-  if (dash != null && dash !== "") {
-    if (typeof dash === "string") return dash;
-    if (typeof dash === "number") return String(dash);
-    return dash.join(" ");
+  if (style.dash != null && style.dash !== "") {
+    return formatDashPattern(style.dash);
   }
   return style.dashed ? fallback : undefined;
 }

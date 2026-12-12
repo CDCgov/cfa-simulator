@@ -18,7 +18,11 @@ import {
   RangeCalendarPrev,
   RangeCalendarRoot,
 } from "reka-ui";
-import Icon from "../Icon/Icon.vue";
+import CalendarTodaySvg from "@material-symbols/svg-400/outlined/calendar_today.svg?component";
+import ChevronLeftSvg from "@material-symbols/svg-400/outlined/chevron_left.svg?component";
+import ChevronRightSvg from "@material-symbols/svg-400/outlined/chevron_right.svg?component";
+import CloseSvg from "@material-symbols/svg-400/outlined/close.svg?component";
+import SvgIcon from "../_internal/SvgIcon.vue";
 import CalendarMonthSelects from "../_internal/CalendarMonthSelects.vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import Hint from "../Hint/Hint.vue";
@@ -357,10 +361,10 @@ function clear() {
           :aria-label="`Clear ${label ?? ariaLabel ?? 'dates'}`"
           @click="clear"
         >
-          <Icon icon="close" :size="16" />
+          <SvgIcon :svg="CloseSvg" :size="16" />
         </button>
         <PopoverTrigger class="cfasim-date-trigger" aria-label="Open calendar">
-          <Icon icon="calendar_today" :size="16" />
+          <SvgIcon :svg="CalendarTodaySvg" :size="16" />
         </PopoverTrigger>
       </div>
       <!-- prettier-ignore -->
@@ -387,7 +391,7 @@ function clear() {
           >
             <RangeCalendarHeader class="cfasim-calendar-header">
               <RangeCalendarPrev class="cfasim-calendar-nav">
-                <Icon icon="chevron_left" :size="18" />
+                <SvgIcon :svg="ChevronLeftSvg" :size="18" />
               </RangeCalendarPrev>
               <CalendarMonthSelects
                 :view="view"
@@ -397,7 +401,7 @@ function clear() {
                 @show="showMonth"
               />
               <RangeCalendarNext class="cfasim-calendar-nav">
-                <Icon icon="chevron_right" :size="18" />
+                <SvgIcon :svg="ChevronRightSvg" :size="18" />
               </RangeCalendarNext>
             </RangeCalendarHeader>
             <RangeCalendarGrid

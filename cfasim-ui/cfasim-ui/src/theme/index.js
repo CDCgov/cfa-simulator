@@ -1,3 +1,1 @@
-import "@cfasim-ui/components/style.css";
-import "@cfasim-ui/charts/style.css";
-import "./cfasim.css";
+import "@cfasim-ui/theme/all";

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DateValue } from "@internationalized/date";
-import Icon from "../Icon/Icon.vue";
+import ArrowDownSvg from "@material-symbols/svg-400/outlined/keyboard_arrow_down.svg?component";
+import SvgIcon from "./SvgIcon.vue";
 import { monthNames } from "./calendar";
 
 defineProps<{
@@ -33,7 +34,7 @@ const selected = (e: Event) => Number((e.target as HTMLSelectElement).value);
           {{ name }}
         </option>
       </select>
-      <Icon icon="keyboard_arrow_down" :size="16" />
+      <SvgIcon :svg="ArrowDownSvg" :size="16" />
     </span>
     <span class="cfasim-calendar-select-wrap">
       <select
@@ -46,7 +47,7 @@ const selected = (e: Event) => Number((e.target as HTMLSelectElement).value);
           {{ y }}
         </option>
       </select>
-      <Icon icon="keyboard_arrow_down" :size="16" />
+      <SvgIcon :svg="ArrowDownSvg" :size="16" />
     </span>
   </div>
 </template>

@@ -11,10 +11,6 @@
     color-scheme: light dark;
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
-    /* Add this if you have scrollable content */
-    /* scrollbar-gutter: stable; */
-    --text-wrap-heading: balance;
-    --text-wrap-body: balance;
   }
 
   /* Accessibility */
@@ -33,19 +29,9 @@
 
   body {
     min-block-size: 100svb;
-    line-height: 1.5;
     margin: 0;
     hanging-punctuation: first allow-end last;
     overflow-wrap: break-word;
-  }
-
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6 {
-    line-height: 1.1;
   }
 
   p,
@@ -65,7 +51,6 @@
   }
 
   a:not([class]) {
-    color: currentColor;
     text-decoration-skip-ink: auto;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.15em;

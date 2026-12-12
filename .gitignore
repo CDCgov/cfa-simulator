@@ -18,19 +18,8 @@ node_modules/
 .env
 .env.local
 
-# Build artifacts
-app/public/*.whl
-app/public/wheels.json
-app/public/wasm/
-app/src/pages/metapop/cached-run.json
-app/src/pages/metapop/cached-baseline.json
-
 # Rust
 target/
-
-# Scaffolded test projects
-test-project-python/
-test-project-rust/
 
 test-results/
 coverage/

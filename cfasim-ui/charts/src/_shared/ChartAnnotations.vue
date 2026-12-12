@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { ChartAnnotation } from "./annotations.js";
 import { blendStyle, type BlendMode } from "./chartProps.js";
+import { formatDashPattern } from "./lineMark.js";
 import type { ChartBounds } from "./useChartPadding.js";
 
 const props = withDefaults(
@@ -82,14 +83,9 @@ interface RenderedAnnotation {
   rule?: { x1: number; y1: number; x2: number; y2: number };
 }
 
-function resolveDash(
+const resolveDash = (
   dash: string | number | readonly number[] | undefined,
-): string | undefined {
-  if (dash === undefined) return undefined;
-  if (typeof dash === "number") return `${dash} ${dash}`;
-  if (typeof dash === "string") return dash;
-  return dash.join(" ");
-}
+): string | undefined => formatDashPattern(dash, true);
 
 /**
  * Parse a single line for `**bold**` and `_italic_` runs. Markers

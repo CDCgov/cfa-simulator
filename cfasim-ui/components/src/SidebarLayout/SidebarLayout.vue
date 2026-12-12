@@ -1,8 +1,16 @@
+<script lang="ts">
+import { defineAsyncComponent } from "vue";
+
+// Module scope so Tabs loads once on first use and renders synchronously after.
+const Tabs = defineAsyncComponent(() => import("../Tabs/Tabs.vue"));
+</script>
+
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
-import Icon from "../Icon/Icon.vue";
+import DoubleArrowLeftSvg from "@material-symbols/svg-400/outlined/keyboard_double_arrow_left.svg?component";
+import DoubleArrowRightSvg from "@material-symbols/svg-400/outlined/keyboard_double_arrow_right.svg?component";
+import SvgIcon from "../_internal/SvgIcon.vue";
 import LightDarkToggle from "../LightDarkToggle/LightDarkToggle.vue";
-import Tabs from "../Tabs/Tabs.vue";
 import type { Tab } from "../Tabs/Tabs.vue";
 
 const props = defineProps<{
@@ -126,7 +134,7 @@ const mainContentStyle = computed(() => {
               title="Collapse sidebar"
               @click="toggle"
             >
-              <Icon icon="keyboard_double_arrow_left" size="sm" />
+              <SvgIcon :svg="DoubleArrowLeftSvg" size="sm" />
             </button>
           </div>
           <slot name="sidebar" />
@@ -140,12 +148,12 @@ const mainContentStyle = computed(() => {
         title="Expand sidebar"
         @click="toggle"
       >
-        <Icon icon="keyboard_double_arrow_right" size="sm" />
+        <SvgIcon :svg="DoubleArrowRightSvg" size="sm" />
       </button>
     </div>
     <main class="Main" @focusin="onMainFocusIn">
-      <div v-if="tabs?.length" class="TabsLayout">
-        <div class="TabsBar">
+      <div :class="tabs?.length ? 'TabsLayout' : 'MainBody'">
+        <div :class="tabs?.length ? 'TabsBar' : 'Topbar'">
           <button
             v-if="isMobile && collapsed"
             type="button"
@@ -154,15 +162,25 @@ const mainContentStyle = computed(() => {
             title="Expand sidebar"
             @click="toggle"
           >
-            <Icon icon="keyboard_double_arrow_right" size="sm" />
+            <SvgIcon :svg="DoubleArrowRightSvg" size="sm" />
           </button>
           <div v-if="$slots['topbar-start']" class="TopbarStart">
             <slot name="topbar-start" />
           </div>
-          <Tabs v-model="tab" :tabs="tabs" class="BarTabs" />
+          <Tabs
+            v-if="tabs?.length"
+            v-model="tab"
+            :tabs="tabs"
+            class="BarTabs"
+          />
           <div
-            v-if="$slots['topbar-end'] || $slots.topbar || !hideTopbar"
-            class="TabsBarEnd"
+            v-if="
+              !tabs?.length ||
+              $slots['topbar-end'] ||
+              $slots.topbar ||
+              !hideTopbar
+            "
+            :class="tabs?.length ? 'TabsBarEnd' : 'TopbarEnd'"
           >
             <slot name="topbar-end" />
             <!-- `topbar` is the pre-slot-split name of topbar-end. -->
@@ -177,7 +195,7 @@ const mainContentStyle = computed(() => {
             title="Expand right sidebar"
             @click="toggleRight"
           >
-            <Icon icon="keyboard_double_arrow_left" size="sm" />
+            <SvgIcon :svg="DoubleArrowLeftSvg" size="sm" />
           </button>
         </div>
         <div class="MainScroll">
@@ -186,44 +204,6 @@ const mainContentStyle = computed(() => {
           </div>
         </div>
       </div>
-      <template v-else>
-        <div class="Topbar">
-          <button
-            v-if="isMobile && collapsed"
-            type="button"
-            class="Toggle"
-            aria-label="Expand sidebar"
-            title="Expand sidebar"
-            @click="toggle"
-          >
-            <Icon icon="keyboard_double_arrow_right" size="sm" />
-          </button>
-          <div v-if="$slots['topbar-start']" class="TopbarStart">
-            <slot name="topbar-start" />
-          </div>
-          <div class="TopbarEnd">
-            <slot name="topbar-end" />
-            <!-- `topbar` is the pre-slot-split name of topbar-end. -->
-            <slot name="topbar" />
-            <LightDarkToggle v-if="!hideTopbar" />
-          </div>
-          <button
-            v-if="isMobile && $slots['sidebar-right'] && rightCollapsed"
-            type="button"
-            class="Toggle Toggle--end"
-            aria-label="Expand right sidebar"
-            title="Expand right sidebar"
-            @click="toggleRight"
-          >
-            <Icon icon="keyboard_double_arrow_left" size="sm" />
-          </button>
-        </div>
-        <div class="MainScroll">
-          <div class="MainContent" :style="mainContentStyle">
-            <slot />
-          </div>
-        </div>
-      </template>
     </main>
     <div
       v-if="$slots['sidebar-right']"
@@ -247,7 +227,7 @@ const mainContentStyle = computed(() => {
               title="Collapse right sidebar"
               @click="toggleRight"
             >
-              <Icon icon="keyboard_double_arrow_right" size="sm" />
+              <SvgIcon :svg="DoubleArrowRightSvg" size="sm" />
             </button>
             <div
               v-if="$slots['sidebar-right-header-start']"
@@ -273,7 +253,7 @@ const mainContentStyle = computed(() => {
         title="Expand right sidebar"
         @click="toggleRight"
       >
-        <Icon icon="keyboard_double_arrow_left" size="sm" />
+        <SvgIcon :svg="DoubleArrowLeftSvg" size="sm" />
       </button>
     </div>
   </div>
@@ -508,7 +488,8 @@ const mainContentStyle = computed(() => {
   container-type: inline-size;
 }
 
-.Topbar {
+.Topbar,
+.TabsBar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -618,6 +599,7 @@ const mainContentStyle = computed(() => {
 }
 
 /* Tabs */
+.MainBody,
 .TabsLayout {
   display: flex;
   flex-direction: column;
@@ -626,13 +608,7 @@ const mainContentStyle = computed(() => {
 }
 
 .TabsBar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--bar-height);
   border-bottom: 1px solid var(--color-border);
-  padding: 0 var(--space-4);
 }
 
 /* The tabs give way (and scroll) before the end controls do. */
@@ -671,6 +647,7 @@ const mainContentStyle = computed(() => {
 @media print {
   .SidebarLayout,
   .Main,
+  .MainBody,
   .TabsLayout,
   .MainScroll {
     display: block;

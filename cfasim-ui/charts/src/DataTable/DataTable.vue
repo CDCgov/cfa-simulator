@@ -500,14 +500,14 @@ const showMenu = computed(
     <button
       v-if="downloadButton"
       type="button"
-      class="data-table-download-button"
+      class="chart-download-button data-table-download-button"
       @click="triggerDownload"
     >
       {{ downloadMenuLink }}
     </button>
     <a
       v-else-if="downloadLinkText"
-      class="data-table-download-link"
+      class="chart-download-link data-table-download-link"
       :href="csvHref!"
       :download="`${menuFilename()}.csv`"
     >
@@ -673,32 +673,7 @@ const showMenu = computed(
 </style>
 
 <style>
-.data-table-download-button {
-  display: inline-flex;
-  align-items: center;
+.chart-download-button.data-table-download-button {
   margin-top: 0.75em;
-  padding: 0.5em 1em;
-  border: 1px solid var(--color-border);
-  border-radius: 0.25em;
-  background: var(--color-bg-0, #fff);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.data-table-download-button:hover {
-  background: var(--color-bg-1, rgba(0, 0, 0, 0.05));
-}
-
-.data-table-download-button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.data-table-download-link {
-  display: block;
-  text-align: right;
-  font-size: var(--font-size-sm);
-  margin-top: 0.25em;
 }
 </style>

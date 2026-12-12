@@ -144,8 +144,9 @@ export function vegaLiteToChart(
   const units = flatten(spec, warn, opts.data !== undefined);
   const rows = (u: Unit) => opts.data ?? u.data ?? [];
 
+  const title = titleOf(spec.title);
   const common = {
-    ...(titleOf(spec.title) !== undefined && { title: titleOf(spec.title) }),
+    ...(title !== undefined && { title }),
     ...(typeof spec.width === "number" && { width: spec.width }),
     ...(typeof spec.height === "number" && { height: spec.height }),
   };
@@ -331,11 +332,11 @@ function colorScale(
   field: string,
   def: VegaLiteFieldDef,
   warn: Warn,
+  domain: unknown[] = domainOf(rows, field, def, warn),
 ): (v: unknown) => string {
   if (def.scale?.scheme !== undefined) {
     warn("`color.scale.scheme` is not supported; use `scale.range`");
   }
-  const domain = domainOf(rows, field, def, warn);
   const range = Array.isArray(def.scale?.range)
     ? (def.scale.range as string[])
     : CATEGORICAL_COLORS;
@@ -372,7 +373,10 @@ function groupsOf(
     warn(`a continuous \`${channel}\` field is not supported`);
     return [{ rows: [...rows] }];
   }
-  const color = colored ? colorScale(rows, field, def, warn) : undefined;
+  const domain = domainOf(rows, field, def, warn);
+  const color = colored
+    ? colorScale(rows, field, def, warn, domain)
+    : undefined;
   const byValue = new Map<unknown, Row[]>();
   for (const r of rows) {
     const k = get(r, field);
@@ -380,7 +384,7 @@ function groupsOf(
     if (list) list.push(r);
     else byValue.set(k, [r]);
   }
-  return domainOf(rows, field, def, warn).map((v) => ({
+  return domain.map((v) => ({
     key: String(v),
     rows: byValue.get(v) ?? [],
     color: color?.(v),
