@@ -2617,6 +2617,11 @@ other corners, padded by `labelPadding` (a number or `{ x, y }`, default
 on hover and keyboard focus. Set `draggable: false` to pin a marker in
 place.
 
+A draggable marker's label is a drag handle too, with a few pixels of
+invisible drag target beneath it, so a press that lands just under the
+label moves the marker and does not start a [zoom](#zoom). Where labels
+stack, only the lowest one has that margin.
+
 <ComponentDemo>
   <LineChart
     v-model:markers="styledMarkers"

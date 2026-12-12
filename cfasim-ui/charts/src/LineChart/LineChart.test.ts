@@ -881,6 +881,18 @@ describe("LineChart", () => {
       expect(Number(labels[1].attributes("y"))).toBeGreaterThan(
         Number(labels[0].attributes("y")),
       );
+      // Only the lower of two stacked labels has a drag strip under it:
+      // the upper one's would cover the label beneath.
+      const clearance = layout.findAll('[data-testid="marker-clearance"]');
+      expect(clearance).toHaveLength(1);
+      expect(Number(clearance[0].attributes("y"))).toBeGreaterThan(
+        Number(labels[1].attributes("y")),
+      );
+      await clearance[0].trigger("pointerdown", { button: 0, pointerId: 1 });
+      window.dispatchEvent(new MouseEvent("pointerup"));
+      expect(layout.emitted("markerDragEnd")![0][0]).toMatchObject({
+        index: 1,
+      });
 
       // A label that would run under the menu trigger, in the chart's
       // top-right corner, flips to the other side of its line.

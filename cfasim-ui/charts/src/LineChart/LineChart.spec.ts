@@ -215,6 +215,20 @@ test("markers drag along the x-axis and update the bound model", async ({
     .first()
     .boundingBox())!;
   expect(movedBox.x).toBeGreaterThan(startX + 60);
+
+  // A press just under a label grabs its marker, not the plot beneath.
+  await expect(readout).toContainText("Recovery: day 32.0");
+  const label = (await page
+    .locator('[data-testid="marker-label"]')
+    .nth(1)
+    .boundingBox())!;
+  const labelX = label.x + label.width / 2;
+  const underLabel = label.y + label.height + 3;
+  await page.mouse.move(labelX, underLabel);
+  await page.mouse.down();
+  await page.mouse.move(labelX - 40, underLabel, { steps: 5 });
+  await page.mouse.up();
+  await expect(readout).not.toContainText("Recovery: day 32.0");
 });
 
 test("drag zooms the x-range and the reset button restores it", async ({

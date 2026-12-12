@@ -2345,6 +2345,8 @@ const MARKER_LABEL_ROW_GAP = 3;
 const MARKER_LABEL_CHAR_FACTOR = 0.6;
 /** Gap between a dragged marker's value readout and the line / x axis. */
 const MARKER_VALUE_GAP = 4;
+/** Height of the invisible drag strip under a draggable marker's label. */
+const MARKER_LABEL_CLEARANCE = 8;
 
 /**
  * Width of a marker label: measured in the chart's font when a canvas is
@@ -2403,6 +2405,12 @@ interface RenderedMarker {
   readout?: MarkerReadout;
   draggable: boolean;
   hitTop: number;
+  /**
+   * Drag strip under the label, so a press that lands just below it moves
+   * the marker and does not start a zoom. Absent where it would cover a
+   * label stacked beneath.
+   */
+  clearance?: { x: number; y: number; width: number };
   ariaLabel: string;
   ariaMin: number;
   ariaMax: number;
@@ -2424,6 +2432,8 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
     r: RenderedMarker;
     pad: { x: number; y: number } | null;
     box: { ascent: number; descent: number };
+    width: number;
+    left: number;
   }[] = [];
   for (let i = 0; i < ms.length; i++) {
     const m = ms[i];
@@ -2496,16 +2506,15 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
     out.push(r);
     if (m.label) {
       const pad = labelBg ? markerPillPadding(m) : null;
-      labeled.push({ r, pad, box: markerLabelBox(style.fontSize, pad) });
+      const width =
+        markerTextWidth(m.label, r.labelFontSize, r.labelFontWeight) +
+        (pad ? 2 * pad.x : 0);
+      const box = markerLabelBox(style.fontSize, pad);
+      labeled.push({ r, pad, box, width, left: 0 });
     }
   }
   const placements = layoutMarkerLabels(
-    labeled.map(({ r, pad }) => ({
-      x: r.px,
-      width:
-        markerTextWidth(r.label!, r.labelFontSize, r.labelFontWeight) +
-        (pad ? 2 * pad.x : 0),
-    })),
+    labeled.map(({ r, width }) => ({ x: r.px, width })),
     { left: padding.value.left, right: markerLabelRight.value },
   );
   // Rows are spaced to the tallest label box so stacked labels clear each other.
@@ -2514,13 +2523,15 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
     rowHeight = Math.max(rowHeight, box.ascent + box.descent);
   }
   rowHeight += MARKER_LABEL_ROW_GAP;
-  labeled.forEach(({ r, pad, box }, j) => {
+  labeled.forEach((item, j) => {
+    const { r, pad, box, width } = item;
     const p = placements[j];
     const dir = p.anchor === "start" ? 1 : -1;
     r.anchor = p.anchor;
     // Flush with the line's outer edge, not its center, so the text (or
     // pill) does not read as offset from a thick line.
     const edge = p.x - dir * (r.strokeWidth / 2);
+    item.left = dir === 1 ? edge : edge - width;
     r.labelX = pad ? edge + dir * pad.x : edge;
     r.labelY = padding.value.top - props.markerLabelGap + p.row * rowHeight;
     r.hitTop = Math.min(r.labelY - box.ascent, padding.value.top);
@@ -2534,12 +2545,29 @@ const renderedMarkers = computed<RenderedMarker[]>(() => {
         edge,
         r.labelY - box.ascent,
         bottom,
-        markerTextWidth(r.label!, r.labelFontSize, r.labelFontWeight) +
-          2 * pad.x,
+        width,
         dir,
       );
     }
   });
+  for (const { r, box, width, left } of labeled) {
+    if (!r.draggable) continue;
+    // Of labels stacked over the same span, only the lowest has room.
+    let hasLabelBelow = false;
+    for (const other of labeled) {
+      if (
+        other.r.labelY > r.labelY &&
+        other.left < left + width &&
+        other.left + other.width > left
+      ) {
+        hasLabelBelow = true;
+        break;
+      }
+    }
+    if (!hasLabelBelow) {
+      r.clearance = { x: left, y: r.labelY + box.descent, width };
+    }
+  }
   // The drag readout sits just above the x axis, on the label's side of
   // the line (or whichever side fits for an unlabeled marker).
   const right = padding.value.left + innerW.value;
@@ -3446,6 +3474,19 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           >
             {{ m.readout.text }}
           </text>
+          <rect
+            v-if="m.clearance"
+            data-testid="marker-clearance"
+            class="line-chart-hover-surface"
+            :x="m.clearance.x"
+            :y="m.clearance.y"
+            :width="m.clearance.width"
+            :height="MARKER_LABEL_CLEARANCE"
+            fill="transparent"
+            style="cursor: ew-resize; touch-action: none"
+            v-on="hoverHandlers"
+            @pointerdown="onMarkerPointerDown(m.index, $event)"
+          />
           <line
             v-if="m.draggable"
             data-testid="marker-hit"
