@@ -1,6 +1,21 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.5] - 2026-12-12
+
+### Features
+
+- **charts:** Add annotation verticalAlign and fix pointer aim and gaps
+- **charts:** Add drag clearance under marker labels
+
+### Refactor
+
+- Trim bundle sizes, deduplicate code, and remove dead code
+
+### Tests
+
+- **cli:** Wait for stderr lines in serve tests
+
 ## [0.17.4] - 2026-12-09
 
 ### Features
