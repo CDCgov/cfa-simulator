@@ -80,7 +80,7 @@ const SCENARIOS = [
     name: "charts: LineChart only",
     pkg: "@cfasim-ui/charts",
     imports: ["LineChart"],
-    limit: 38 * KB,
+    limit: 39 * KB,
     lazyChunks: 0,
   },
   {
@@ -109,7 +109,7 @@ const SCENARIOS = [
     name: "charts: VegaLiteChart",
     pkg: "@cfasim-ui/charts/vega-lite",
     imports: ["VegaLiteChart"],
-    limit: 66 * KB,
+    limit: 67 * KB,
     lazyChunks: 0,
   },
   {

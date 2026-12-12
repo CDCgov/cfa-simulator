@@ -84,8 +84,27 @@ export interface ChartAnnotation {
    * Horizontal alignment of the label relative to its anchor position.
    * When omitted, derived from the sign of `offset.x`: positive →
    * `"left"`, negative → `"right"`, zero → `"center"`.
+   *
+   * Text that runs away from the anchor is met by the pointer at its
+   * near end, from the side. Centered text, and text that runs back
+   * toward the anchor, is met at the top or bottom of its block instead
+   * (at the reference position's x), since its width isn't measured.
+   * That needs the anchor to be above or below the text: level with it,
+   * the pointer runs into the text.
    */
   align?: "left" | "center" | "right";
+  /**
+   * Which part of the text block sits level with its reference position
+   * (the anchor plus `offset`): `"top"` centers the first line on it,
+   * `"middle"` centers the whole block and `"bottom"` centers the last
+   * line (all the same for single-line text). The pointer lands at that
+   * level, so an `offset.y` of `0` draws a horizontal line to the middle
+   * of that line or block. When omitted, the first line's baseline sits
+   * on the reference position and the pointer aims at the middle of the
+   * text line nearest the anchor. With `rotate`, it applies across the
+   * rotated baseline in place of the automatic side-keeping.
+   */
+  verticalAlign?: "top" | "middle" | "bottom";
   /** Pointer- or rule-line color override. Defaults to `color`. */
   lineColor?: string;
   /** Pointer- or rule-line width in pixels. Default: 1. */
@@ -99,7 +118,9 @@ export interface ChartAnnotation {
   /**
    * Connector shape between anchor and label.
    * - `"curved"` (default): quarter-arc emerging vertically from the
-   *   anchor, landing horizontally at the label.
+   *   anchor, landing horizontally at the label. For text met at its
+   *   top or bottom (see `align`) the arc is mirrored: it emerges
+   *   horizontally and lands vertically.
    * - `"straight"`: single straight line from anchor to label.
    * - `"none"`: no connector — just the text label is rendered.
    * - `"ruleX"`: vertical rule at the annotation's `x` value spanning
@@ -115,9 +136,10 @@ export interface ChartAnnotation {
    * - `"ruleFromRight"`: horizontal rule from the plot's right edge in
    *   to the anchor.
    *
-   * When the offset is purely horizontal or vertical (and `pointer`
-   * isn't `"none"` or a rule), the pointer is always straight regardless
-   * of this setting. Rule pointers ignore `arrow`.
+   * When the offset is horizontal or vertical, or within a few pixels
+   * of it (and `pointer` isn't `"none"` or a rule), the pointer is
+   * always straight regardless of this setting. Rule pointers ignore
+   * `arrow`.
    */
   pointer?:
     | "curved"

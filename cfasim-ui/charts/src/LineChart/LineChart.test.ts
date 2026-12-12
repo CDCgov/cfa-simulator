@@ -739,6 +739,32 @@ describe("LineChart", () => {
               pointer: "ruleX",
               lineDash: 3,
             },
+            { x: 100, y: 0, offset: { x: 140, y: -8 }, text: "Stretched" },
+            { x: 100, y: 0, offset: { x: 140, y: 4 }, text: "Nearly level" },
+            { x: 100, y: 0, offset: { x: 4, y: -60 }, text: "Nearly above" },
+            {
+              x: 100,
+              y: 0,
+              offset: { x: 60, y: -40 },
+              text: "Top\nside",
+              verticalAlign: "top",
+            },
+            {
+              x: 100,
+              y: 0,
+              offset: { x: 0, y: -60 },
+              text: "Middle\nover",
+              verticalAlign: "middle",
+            },
+            {
+              x: 100,
+              y: 0,
+              offset: { x: 60, y: -40 },
+              text: "Centered",
+              align: "center",
+            },
+            { x: 100, y: 0, offset: { x: 4, y: -6 }, text: "Too close" },
+            { x: 100, y: 0, offset: { x: 8, y: 3 }, text: "Too close" },
           ],
         },
       });
@@ -752,6 +778,66 @@ describe("LineChart", () => {
         .map((path) => path.attributes("d")!);
       expect(paths[0]).toMatch(/^M[\d.,-]+ Q[\d.,-]+ [\d.,-]+$/);
       expect(paths[1]).toMatch(/^M[\d.,-]+ L[\d.,-]+$/);
+      // Too little room for an arc: a straight line, not a missing one,
+      // unless the line would be shorter than its arrow head (the last
+      // two annotations, which draw no pointer).
+      expect(paths[3]).toMatch(/^M[\d.,-]+ L[\d.,-]+$/);
+      expect(paths[4]).toMatch(/^M[\d.,-]+ L[\d.,-]+$/);
+      expect(paths).toHaveLength(8);
+      // The arc leaves the arrow head through the middle of its base,
+      // however sharply it turns: the point one head length (6px) behind
+      // the tip, along the head's axis, sits on the curve.
+      const arrows = group.findAll("polygon:not(.annotation-outline)");
+      for (const index of [0, 2]) {
+        const [startX, startY, controlX, controlY, endX, endY] = paths[index]
+          .match(/-?[\d.]+/g)!
+          .map(Number);
+        const angle = Number(
+          arrows[index].attributes("transform")!.match(/rotate\((.+)\)/)![1],
+        );
+        const radians = (angle * Math.PI) / 180;
+        const baseX = startX - 6 * Math.cos(radians);
+        const baseY = startY - 6 * Math.sin(radians);
+        let nearest = Infinity;
+        for (let t = 0; t <= 1; t += 0.0005) {
+          const u = 1 - t;
+          const x = u * u * startX + 2 * u * t * controlX + t * t * endX;
+          const y = u * u * startY + 2 * u * t * controlY + t * t * endY;
+          nearest = Math.min(nearest, Math.hypot(x - baseX, y - baseY));
+        }
+        expect(nearest).toBeLessThan(0.05);
+      }
+      // verticalAlign centers the first line ("top") or the two-line
+      // block ("middle") on the label position. A line's middle is 4.55px
+      // above its baseline and lines are 15.6px apart at the default
+      // size. A pointer from the side lands level with that position,
+      // and one from below stops 3px under the block instead of running
+      // into it.
+      const pathEndY = (path: string) =>
+        Number(path.match(/-?[\d.]+/g)!.at(-1));
+      const anchorY = Number(paths[2].match(/-?[\d.]+/g)![1]) + 2;
+      const firstBaseline = (label: string) =>
+        Number(
+          group
+            .findAll("text")
+            .find((text) => text.text().includes(label))!
+            .attributes("y"),
+        );
+      expect(firstBaseline("side")).toBeCloseTo(anchorY - 40 + 4.55);
+      expect(pathEndY(paths[5])).toBeCloseTo(anchorY - 40);
+      expect(firstBaseline("over")).toBeCloseTo(anchorY - 60 - 7.8 + 4.55);
+      expect(pathEndY(paths[6])).toBeCloseTo(anchorY - 60 + 7.8 + 4.55 + 3);
+      // Centered text off to one side has no known near end, so the arc
+      // leaves the anchor sideways and lands 3px under its bottom center.
+      const anchorX = Number(paths[2].match(/-?[\d.]+/g)![0]);
+      expect(paths[7].match(/-?[\d.]+/g)!.map(Number)).toEqual([
+        anchorX + 2,
+        anchorY,
+        anchorX + 60,
+        anchorY,
+        anchorX + 60,
+        anchorY - 40 + 3,
+      ]);
       const rule = group.find("line:not(.annotation-outline)");
       expect(Number(rule.attributes("x1"))).toBeCloseTo(220, 0);
       expect(Number(rule.attributes("y1"))).toBeCloseTo(10, 0);

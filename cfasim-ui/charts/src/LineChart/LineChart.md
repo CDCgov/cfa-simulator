@@ -161,31 +161,53 @@ function annotationOutline(kind) {
 }
 
 const pointerKind = ref("curved");
-const pointerPosition = ref("above-right");
 const pointerOutline = ref("both");
 const pointerBlend = ref("normal");
 const pointerArrow = ref(true);
-const pointerOffsets = {
-  above: { x: 0, y: -50 },
-  "above-right": { x: 50, y: -36 },
-  right: { x: 70, y: 0 },
-  "below-right": { x: 50, y: 50 },
-  below: { x: 0, y: 50 },
-  "below-left": { x: -50, y: 50 },
-  left: { x: -70, y: 0 },
-  "above-left": { x: -50, y: -36 },
-};
+const pointerAlign = ref("auto");
+const pointerVerticalAlign = ref("auto");
+const pointerOffset = ref({ x: 50, y: -36 });
+const pointerOffsetText = computed(
+  () => `offset: { x: ${pointerOffset.value.x}, y: ${pointerOffset.value.y} }`,
+);
+const dragging = ref(false);
+let dragOrigin = null;
 const pointerAnnotation = computed(() => ({
   x: 3,
   y: 15,
-  offset: pointerOffsets[pointerPosition.value],
+  offset: pointerOffset.value,
   text: "**Cluster**\n_Day 3_",
   pointer: pointerKind.value,
   arrow: pointerArrow.value,
+  align: pointerAlign.value === "auto" ? undefined : pointerAlign.value,
+  verticalAlign:
+    pointerVerticalAlign.value === "auto"
+      ? undefined
+      : pointerVerticalAlign.value,
   blendMode: pointerBlend.value,
   color: pointerBlend.value === "normal" ? undefined : "#fb7e38",
   ...annotationOutline(pointerOutline.value),
 }));
+function startLabelDrag(event) {
+  event.currentTarget.setPointerCapture(event.pointerId);
+  dragOrigin = {
+    pointerX: event.clientX,
+    pointerY: event.clientY,
+    offset: pointerOffset.value,
+  };
+  dragging.value = true;
+}
+function moveLabelDrag(event) {
+  if (!dragOrigin) return;
+  pointerOffset.value = {
+    x: Math.round(dragOrigin.offset.x + event.clientX - dragOrigin.pointerX),
+    y: Math.round(dragOrigin.offset.y + event.clientY - dragOrigin.pointerY),
+  };
+}
+function endLabelDrag() {
+  dragOrigin = null;
+  dragging.value = false;
+}
 
 const ruleKind = ref("ruleX");
 const ruleSide = ref("left");
@@ -2180,34 +2202,49 @@ covers the points inside the range.
 
 ### Annotations
 
-Pin callouts to data points with `annotations`. Each annotation anchors at
-`(x, y)` in data coordinates (the same x-space as the chart axis, so it
-respects `xMin` and explicit `x` values), with a pixel
-`offset: { x, y }` for the label position. A pointer line connects the
-anchor to the label: `pointer` picks `"curved"` (default), `"straight"`
-or `"none"`, and `arrow` caps the anchor end. Text supports `\n` for line
-breaks, `**bold**` and `_italic_` runs (they compose: `**_both_**`).
-Multi-line callouts attach to whichever edge of the text faces the anchor,
-so the pointer never cuts through the lines. For a horizontal or vertical
-reference line, see [Reference lines](#reference-lines).
+Pin callouts to data points with `annotations`. Each one anchors at
+`(x, y)` in data coordinates (the chart's x-space, so it respects `xMin`
+and explicit `x` values) and places its label a pixel `offset: { x, y }`
+away. Drag anywhere on the chart below to move the label, and try the
+options under it.
 
-The label and line each get a legibility outline in the page background
-color: `outlineColor` / `outlineWidth` style the line's halo and are the
-defaults for the text's `textOutlineColor` / `textOutlineWidth`.
-`blendMode` applies a CSS `mix-blend-mode` to the whole annotation so it
-combines with the series under it instead of covering them. Try the
-options below.
+- **Text:** `\n` breaks lines; `**bold**` and `_italic_` runs compose
+  (`**_both_**`).
+- **Pointer:** `pointer` picks `"curved"` (default), `"straight"` or
+  `"none"`, and `arrow` caps the anchor end. For a horizontal or vertical
+  line, see [Reference lines](#reference-lines).
+- **Alignment:** `align` and `verticalAlign` set which part of the text
+  sits at the label position. `verticalAlign` centers the first line
+  (`"top"`), the whole block (`"middle"`) or the last line (`"bottom"`)
+  there. The pointer meets the end of the text facing the anchor;
+  centered text is met at its top or bottom center, so keep it above or
+  below the anchor.
+- **Legibility:** `outlineColor` / `outlineWidth` draw a halo in the page
+  background color behind the line and text (`textOutlineColor` /
+  `textOutlineWidth` set the text's apart), and `blendMode` applies a CSS
+  `mix-blend-mode` to the whole annotation.
 
 <ComponentDemo>
-  <LineChart
-    :data="[0, 4, 8, 15, 22, 30, 28, 20, 12, 5, 2]"
-    :annotations="[pointerAnnotation]"
-    :chart-padding="{ top: 50, right: 70, bottom: 16, left: 70 }"
-    :height="280"
-    x-label="Days"
-    y-label="Cases"
-    :menu="false"
-  />
+  <div
+    class="annotation-drag"
+    :class="{ 'annotation-drag--active': dragging }"
+    data-testid="annotation-drag"
+    @pointerdown="startLabelDrag"
+    @pointermove="moveLabelDrag"
+    @pointerup="endLabelDrag"
+    @pointercancel="endLabelDrag"
+  >
+    <LineChart
+      :data="[0, 4, 8, 15, 22, 30, 28, 20, 12, 5, 2]"
+      :annotations="[pointerAnnotation]"
+      :chart-padding="{ top: 50, right: 70, bottom: 16, left: 70 }"
+      :height="280"
+      x-label="Days"
+      y-label="Cases"
+      tooltip-trigger="none"
+      :menu="false"
+    />
+  </div>
   <div class="annotation-controls">
     <SelectBox
       v-model="pointerKind"
@@ -2219,17 +2256,23 @@ options below.
       ]"
     />
     <SelectBox
-      v-model="pointerPosition"
-      label="Label position"
+      v-model="pointerAlign"
+      label="Align"
       :options="[
-        { value: 'above', label: 'Above' },
-        { value: 'above-right', label: 'Above right' },
-        { value: 'right', label: 'Right' },
-        { value: 'below-right', label: 'Below right' },
-        { value: 'below', label: 'Below' },
-        { value: 'below-left', label: 'Below left' },
+        { value: 'auto', label: 'Auto' },
         { value: 'left', label: 'Left' },
-        { value: 'above-left', label: 'Above left' },
+        { value: 'center', label: 'Center' },
+        { value: 'right', label: 'Right' },
+      ]"
+    />
+    <SelectBox
+      v-model="pointerVerticalAlign"
+      label="Vertical align"
+      :options="[
+        { value: 'auto', label: 'Auto' },
+        { value: 'top', label: 'Top' },
+        { value: 'middle', label: 'Middle' },
+        { value: 'bottom', label: 'Bottom' },
       ]"
     />
     <SelectBox
@@ -2243,6 +2286,7 @@ options below.
       :options="annotationBlendOptions"
     />
     <Toggle v-model="pointerArrow" label="Arrow" />
+    <code class="annotation-drag-offset" v-text="pointerOffsetText" />
   </div>
 
 <template #code>
@@ -3152,5 +3196,18 @@ interface GridStyle {
 }
 .annotation-controls > * {
   flex: 1 1 150px;
+}
+.annotation-drag {
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.annotation-drag--active {
+  cursor: grabbing;
+}
+.annotation-drag-offset {
+  align-self: center;
 }
 </style>
