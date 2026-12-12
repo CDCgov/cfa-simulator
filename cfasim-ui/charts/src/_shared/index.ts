@@ -19,6 +19,8 @@ export {
   TITLE_LINE_HEIGHT,
   TITLE_FONT_SIZE,
   TITLE_FONT_WEIGHT,
+  SUBTITLE_DEFAULTS,
+  NOTE_DEFAULTS,
   type ChartPadding,
   type InlineLegendLabel,
 } from "./useChartPadding.js";
@@ -55,7 +57,7 @@ export {
   markerPillPath,
 } from "./markers.js";
 export { default as ChartAxisLabels } from "./ChartAxisLabels.vue";
-export { default as ChartTitle } from "./ChartTitle.vue";
+export { default as ChartText } from "./ChartText.vue";
 export { useChartCommon } from "./useChartCommon.js";
 export type { ChartAnnotation } from "./annotations.js";
 export { default as ChartIntervals } from "./ChartIntervals.vue";

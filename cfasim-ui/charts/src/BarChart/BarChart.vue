@@ -37,7 +37,7 @@ import {
   type ChartTooltipInterval,
   type CsvSeries,
   ChartAxisLabels,
-  ChartTitle,
+  ChartText,
   ChartZoomControls,
   ChartPlotClip,
   ChartBrushRect,
@@ -500,6 +500,11 @@ const {
   legendResolved,
   hasTooltipSlot,
   chartTitleStyle,
+  chartSubtitleStyle,
+  chartNoteStyle,
+  subtitleId,
+  noteId,
+  describedBy,
   chartTooltipTrigger,
 } = useChartCommon(props);
 
@@ -680,6 +685,18 @@ const partVisibility = useChartPartVisibility();
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+// The subtitle goes where the title goes unless it is given its own mode.
+const subtitleShown = partVisibility.shown(
+  () => props.showSubtitle ?? props.showTitle,
+);
+const noteShown = partVisibility.shown(() => props.showNote);
+const shownSubtitle = computed(() =>
+  subtitleShown.value ? props.subtitle : undefined,
+);
+const shownNote = computed(() => (noteShown.value ? props.note : undefined));
+const chartDescribedBy = computed(() =>
+  describedBy(shownSubtitle.value, shownNote.value),
+);
 
 const {
   isHidden,
@@ -2124,11 +2141,14 @@ const {
   height,
   padding,
   legendY,
-  bottomLegendHeight,
+  footerHeight,
+  subtitleLines,
+  noteLines,
   inlineLegendLayout,
   innerW,
   innerH,
   bounds,
+  textBounds,
   hoverIndex,
   tooltipRef,
   tooltipPos,
@@ -2153,6 +2173,11 @@ const {
   height: () => props.height,
   title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
+  subtitle: () => shownSubtitle.value,
+  subtitleStyle: () => chartSubtitleStyle.value,
+  note: () => shownNote.value,
+  noteStyle: () => chartNoteStyle.value,
+  fontFamily: () => chartFontFamily.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
   debounce: () => props.debounce,
@@ -2683,6 +2708,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         :height="height"
         :role="chartRole || undefined"
         :aria-label="chartAriaLabel || undefined"
+        :aria-describedby="chartDescribedBy"
       >
         <ChartPlotClip
           v-if="isZoomed"
@@ -2692,10 +2718,17 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           :inner-h="innerH"
           :open="clipOpen"
         />
-        <ChartTitle
+        <ChartText
           :title="shownTitle"
           :title-style="chartTitleStyle"
-          :bounds="bounds"
+          :subtitle-lines="subtitleLines"
+          :subtitle-style="chartSubtitleStyle"
+          :subtitle-id="subtitleId"
+          :note-lines="noteLines"
+          :note-style="chartNoteStyle"
+          :note-id="noteId"
+          :bounds="textBounds"
+          :height="height"
           :left-x="headerLeftX"
         />
         <!-- column headers (category / value), in the reserved row above the plot -->
@@ -2867,7 +2900,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           :padding="padding"
           :inner-w="innerW"
           :inner-h="innerH"
-          :height="height - bottomLegendHeight"
+          :height="height - footerHeight"
           :label-style="axisLabelResolved"
         />
         <!-- category tick labels -->

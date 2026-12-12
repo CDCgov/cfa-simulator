@@ -2,13 +2,15 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
  * What the page draws around the map's svg, to be drawn into a standalone
- * copy of it: the overlay svg holding state labels and cities, and the HTML
- * header holding the title and legend.
+ * copy of it: the overlay svg holding state labels and cities, the HTML
+ * header holding the title, subtitle and legend, and the HTML note under
+ * the map.
  */
 export interface MapExportParts {
   /** Shares the map svg's box and viewBox. */
   overlay: SVGSVGElement | null;
   header: HTMLElement | null;
+  footer: HTMLElement | null;
   /** Colors of a continuous legend's bar, evenly spaced left to right. */
   gradientStops: string[];
 }
@@ -106,22 +108,55 @@ function opacityWithin(el: Element, root: Element): number {
   return opacity;
 }
 
-/**
- * Draw the header's title and legend as svg, laid out where the page has
- * them. `origin` is the page position of the copy's top-left corner.
- */
-function drawHeader(
-  header: HTMLElement,
-  origin: { left: number; top: number },
-  gradientStops: string[],
-): SVGGElement {
-  const group = svgEl("g", {});
-  const place = (box: DOMRect) => ({
+type Origin = { left: number; top: number };
+
+/** `box` in the copy's coordinates, `origin` being its top-left on the page. */
+function place(box: DOMRect, origin: Origin) {
+  return {
     x: box.left - origin.left,
     y: box.top - origin.top,
     width: box.width,
     height: box.height,
-  });
+  };
+}
+
+/** Draw every line of text under `root` into `group`, where the page has it. */
+function drawText(group: SVGGElement, root: HTMLElement, origin: Origin) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent) continue;
+    const style = window.getComputedStyle(parent);
+    const opacity = opacityWithin(parent, root);
+    for (const { text, box } of textLines(node as Text)) {
+      const { x, y, height } = place(box, origin);
+      const el = svgEl("text", {
+        x,
+        y: y + height / 2,
+        "dominant-baseline": "central",
+        fill: style.color,
+        style: TEXT_STYLE_PROPS.map(
+          (prop) => `${prop}: ${style.getPropertyValue(prop)}`,
+        ).join("; "),
+      });
+      if (opacity < 1) el.setAttribute("opacity", String(opacity));
+      el.textContent = text;
+      group.appendChild(el);
+    }
+  }
+}
+
+/**
+ * Draw the header's title, subtitle and legend as svg, laid out where the
+ * page has them. `origin` is the page position of the copy's top-left
+ * corner.
+ */
+function drawHeader(
+  header: HTMLElement,
+  origin: Origin,
+  gradientStops: string[],
+): SVGGElement {
+  const group = svgEl("g", {});
 
   for (const swatch of header.querySelectorAll<HTMLElement>(
     ".choropleth-legend-swatch",
@@ -129,7 +164,7 @@ function drawHeader(
     const style = window.getComputedStyle(swatch);
     group.appendChild(
       svgEl("rect", {
-        ...place(swatch.getBoundingClientRect()),
+        ...place(swatch.getBoundingClientRect(), origin),
         rx: parseFloat(style.borderTopLeftRadius) || 0,
         fill: style.backgroundColor,
       }),
@@ -154,59 +189,44 @@ function drawHeader(
     group.appendChild(defs);
     group.appendChild(
       svgEl("rect", {
-        ...place(bar.getBoundingClientRect()),
+        ...place(bar.getBoundingClientRect(), origin),
         fill: `url(#${id})`,
       }),
     );
   }
 
-  const walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement;
-    if (!parent) continue;
-    const style = window.getComputedStyle(parent);
-    const opacity = opacityWithin(parent, header);
-    for (const { text, box } of textLines(node as Text)) {
-      const { x, y, height } = place(box);
-      const el = svgEl("text", {
-        x,
-        y: y + height / 2,
-        "dominant-baseline": "central",
-        fill: style.color,
-        style: TEXT_STYLE_PROPS.map(
-          (prop) => `${prop}: ${style.getPropertyValue(prop)}`,
-        ).join("; "),
-      });
-      if (opacity < 1) el.setAttribute("opacity", String(opacity));
-      el.textContent = text;
-      group.appendChild(el);
-    }
-  }
+  drawText(group, header, origin);
   return group;
 }
 
 /**
- * Add the map's overlay and header to `clone`, a standalone copy of `live`
- * that so far holds the map alone. The copy becomes a frame in page pixels
- * with the header on top and the map, in its own viewBox, under it, so a
- * saved image reads like the map on the page. Left untouched when there is
- * neither part to add.
+ * Add the map's overlay, header and footer to `clone`, a standalone copy of
+ * `live` that so far holds the map alone. The copy becomes a frame in page
+ * pixels with the header on top, the map, in its own viewBox, under it, and
+ * the footer below that, so a saved image reads like the map on the page.
+ * Left untouched when there is no part to add.
  */
 export function composeMapExport(
   clone: SVGSVGElement,
   live: SVGSVGElement,
   parts: MapExportParts,
 ) {
-  const { overlay, header, gradientStops } = parts;
+  const { overlay, header, footer, gradientStops } = parts;
   const hasOverlay = overlay !== null && overlay.childElementCount > 0;
-  if (!hasOverlay && !header) return;
+  if (!hasOverlay && !header && !footer) return;
 
   const mapBox = live.getBoundingClientRect();
   const headerBox = header?.getBoundingClientRect();
-  // The header sits above the map; whatever is between them comes along.
+  const footerBox = footer?.getBoundingClientRect();
+  // The header sits above the map and the footer below it; whatever is
+  // between them and the map comes along.
   const headerHeight = headerBox ? Math.max(0, mapBox.top - headerBox.top) : 0;
+  const footerHeight = footerBox
+    ? Math.max(0, footerBox.bottom - mapBox.bottom)
+    : 0;
   const width = mapBox.width;
-  const height = headerHeight + mapBox.height;
+  const height = headerHeight + mapBox.height + footerHeight;
+  const origin = { left: mapBox.left, top: mapBox.top - headerHeight };
 
   // The map keeps its own coordinate system inside the frame.
   const map = svgEl("svg", {
@@ -223,14 +243,11 @@ export function composeMapExport(
   if (hasOverlay) map.appendChild(cloneOverlay(overlay));
   clone.appendChild(map);
 
-  if (header && headerBox) {
-    clone.appendChild(
-      drawHeader(
-        header,
-        { left: mapBox.left, top: mapBox.top - headerHeight },
-        gradientStops,
-      ),
-    );
+  if (header) clone.appendChild(drawHeader(header, origin, gradientStops));
+  if (footer) {
+    const group = svgEl("g", {});
+    drawText(group, footer, origin);
+    clone.appendChild(group);
   }
 
   clone.setAttribute("viewBox", `0 0 ${width} ${height}`);

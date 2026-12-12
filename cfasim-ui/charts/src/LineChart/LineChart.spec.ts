@@ -333,3 +333,28 @@ test("the tooltip follows the keyboard and reads out as the slider's value", asy
   await page.keyboard.press("Tab");
   await expect(tooltip).toBeHidden();
 });
+
+test("the note wraps to the plot width as the chart narrows", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/line-chart#subtitle-and-note");
+  const chart = page.getByTestId("subtitle-note-chart");
+  await expect(chart).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const noteLines = chart.getByTestId("chart-note").locator("tspan");
+  const wideLineCount = await noteLines.count();
+
+  await chart.evaluate((element) => {
+    element.parentElement!.style.width = "320px";
+  });
+  await expect.poll(() => noteLines.count()).toBeGreaterThan(wideLineCount);
+  // Wrapped as measured in the chart's font: every line ends inside the
+  // svg, and the last one sits above its bottom edge.
+  const overflow = await chart.getByTestId("chart-note").evaluate((note) => {
+    const svg = note.closest("svg")!.getBoundingClientRect();
+    const box = note.getBoundingClientRect();
+    return { right: box.right - svg.right, bottom: box.bottom - svg.bottom };
+  });
+  expect(overflow.right).toBeLessThanOrEqual(0);
+  expect(overflow.bottom).toBeLessThanOrEqual(0);
+});

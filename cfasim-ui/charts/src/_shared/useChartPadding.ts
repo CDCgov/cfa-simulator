@@ -1,5 +1,7 @@
 import { computed } from "vue";
 import type { LabelStyle, LegendLayout, TitleStyle } from "./chartProps.js";
+import { wrapText } from "./textWrap.js";
+import { textWidthOrEstimate } from "./xAxis.js";
 
 /** Vertical space reserved per row of the inline legend strip. */
 export const INLINE_LEGEND_ROW_HEIGHT = 20;
@@ -19,6 +21,22 @@ export const TICK_LABEL_OPACITY = 0.6;
 export const LEGEND_FONT_SIZE = 11;
 /** Vertical space below the title's last baseline before the next element. */
 const TITLE_BOTTOM_GAP = 8;
+/** Defaults for the subtitle; overridable per chart with `subtitleStyle`. */
+export const SUBTITLE_DEFAULTS = {
+  fontSize: 12,
+  lineHeight: 16,
+  fontWeight: 400,
+};
+/** Defaults for the note; overridable per chart with `noteStyle`. */
+export const NOTE_DEFAULTS = { fontSize: 11, lineHeight: 14, fontWeight: 400 };
+/** Fill-opacity of the subtitle and the note when no custom color is set. */
+export const SECONDARY_TEXT_OPACITY = 0.75;
+/** Space between the title's last line and the subtitle's first. */
+const SUBTITLE_TOP_GAP = 2;
+/** Space between the note and whatever sits above it. */
+const NOTE_TOP_GAP = 8;
+/** Distance from the note's last baseline to the svg's bottom edge. */
+export const NOTE_BOTTOM_INSET = 4;
 /** Left padding for a value axis' tick labels, and with a `yLabel` beside them. */
 export const CARTESIAN_LEFT_PADDING = { plain: 50, withYLabel: 56 };
 /** Right padding of every cartesian chart, before `chartPadding`. */
@@ -47,6 +65,51 @@ export function resolveLabelStyle(
     fillOpacity: style?.color != null ? undefined : defaults.fillOpacity,
   };
 }
+
+/**
+ * Where the title and the subtitle under it sit, from the top of the svg:
+ * each title line takes `titleLineHeight`, then the subtitle's lines start
+ * at `subtitleTop`. `height` is 0 with neither.
+ */
+export function headerLayout(header: {
+  title: string | undefined;
+  titleStyle: TitleStyle | undefined;
+  subtitleLines: readonly string[];
+  subtitleStyle: TitleStyle | undefined;
+}) {
+  const titleLines = header.title ? header.title.split("\n") : [];
+  const titleLineHeight = header.titleStyle?.lineHeight ?? TITLE_LINE_HEIGHT;
+  const subtitleLineHeight =
+    header.subtitleStyle?.lineHeight ?? SUBTITLE_DEFAULTS.lineHeight;
+  const titleBottom = titleLines.length * titleLineHeight;
+  const subtitleTop =
+    titleBottom + (titleLines.length > 0 ? SUBTITLE_TOP_GAP : 0);
+  const height =
+    header.subtitleLines.length > 0
+      ? subtitleTop + header.subtitleLines.length * subtitleLineHeight
+      : titleBottom;
+  return {
+    titleLines,
+    titleLineHeight,
+    subtitleTop,
+    subtitleLineHeight,
+    height,
+  };
+}
+
+/** The x and `text-anchor` that align text against the plot bounds. */
+export function alignedText(
+  align: TitleStyle["align"],
+  bounds: ChartBounds,
+  leftX: number = bounds.left,
+): { x: number; anchor: "start" | "middle" | "end" } {
+  if (align === "center") {
+    return { x: bounds.left + bounds.width / 2, anchor: "middle" };
+  }
+  if (align === "right") return { x: bounds.right, anchor: "end" };
+  return { x: leftX, anchor: "start" };
+}
+
 /**
  * Estimated character width at font-size 11 used by inline-legend
  * measurement. Matches the value used by LineChart's area-section labels
@@ -76,6 +139,12 @@ export type ChartPadding =
 export interface ChartPaddingOptions {
   title: () => string | undefined;
   titleStyle?: () => TitleStyle | undefined;
+  subtitle?: () => string | undefined;
+  subtitleStyle?: () => TitleStyle | undefined;
+  note?: () => string | undefined;
+  noteStyle?: () => TitleStyle | undefined;
+  /** Font the subtitle and note are measured in to wrap them. */
+  fontFamily?: () => string;
   xLabel: () => string | undefined;
   yLabel: () => string | undefined;
   /**
@@ -95,10 +164,16 @@ export interface ChartPaddingOptions {
    */
   legendExtraHeight?: () => number;
   width: () => number;
+  /**
+   * Width of the chart in view, when a scrolling plot draws wider than
+   * its container. The subtitle and note wrap to it. Defaults to `width`.
+   */
+  viewportWidth?: () => number;
   height: () => number;
   /**
    * Height the chart adds below `height` (LineChart's area-section
-   * labels). A bottom legend sits under that, at the svg's real bottom.
+   * labels). A bottom legend and the note sit under that, at the svg's
+   * real bottom.
    */
   extraBelowHeight?: () => number;
   /** Extra pixels added on top of the standard axis spacing. */
@@ -257,15 +332,53 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     return { positions, rowCount: row + 1 };
   });
 
-  // Title height in px. `\n` in the title creates additional lines, each
-  // adding `titleStyle.lineHeight` (default 18). When there is no title,
-  // reserve a small top margin so the plot doesn't hug the top edge.
+  /**
+   * The plot's width in view: less than `innerW` when a scrolling plot
+   * draws wider than its container.
+   */
+  const textWidth = computed(() => {
+    const scrolledOut = Math.max(
+      0,
+      opts.width() - (opts.viewportWidth?.() ?? opts.width()),
+    );
+    return innerW.value - scrolledOut;
+  });
+
+  /** `text` wrapped to the plot width in view, in the font it draws in. */
+  function wrappedLines(
+    text: string | undefined,
+    style: TitleStyle | undefined,
+    defaults: { fontSize: number; fontWeight: number },
+  ): string[] {
+    if (!text) return [];
+    const fontSize = style?.fontSize ?? defaults.fontSize;
+    const fontWeight = style?.fontWeight ?? defaults.fontWeight;
+    const font = `${fontWeight} ${fontSize}px ${opts.fontFamily?.() ?? "sans-serif"}`;
+    return wrapText(text, textWidth.value, (line) =>
+      textWidthOrEstimate(line, font, fontSize),
+    );
+  }
+
+  const subtitleLines = computed(() =>
+    wrappedLines(opts.subtitle?.(), opts.subtitleStyle?.(), SUBTITLE_DEFAULTS),
+  );
+  const noteLines = computed(() =>
+    wrappedLines(opts.note?.(), opts.noteStyle?.(), NOTE_DEFAULTS),
+  );
+
+  // Height of the title and subtitle in px. `\n` in the title creates
+  // additional lines, each adding `titleStyle.lineHeight` (default 18).
+  // With neither, reserve a small top margin so the plot doesn't hug the
+  // top edge.
   const titleHeight = computed(() => {
-    const t = opts.title();
-    if (!t) return 10;
-    const lineHeight = opts.titleStyle?.()?.lineHeight ?? TITLE_LINE_HEIGHT;
-    const lineCount = t.split("\n").length;
-    return lineCount * lineHeight + TITLE_BOTTOM_GAP;
+    const header = headerLayout({
+      title: opts.title(),
+      titleStyle: opts.titleStyle?.(),
+      subtitleLines: subtitleLines.value,
+      subtitleStyle: opts.subtitleStyle?.(),
+    });
+    if (header.height === 0) return 10;
+    return header.height + TITLE_BOTTOM_GAP;
   });
 
   const legendAtBottom = computed(() => opts.legendPosition?.() === "bottom");
@@ -274,13 +387,20 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     if (rows === 0) return 0;
     return rows * INLINE_LEGEND_ROW_HEIGHT + (opts.legendExtraHeight?.() ?? 0);
   });
+  const noteHeight = computed(() => {
+    const lineCount = noteLines.value.length;
+    if (lineCount === 0) return 0;
+    const lineHeight =
+      opts.noteStyle?.()?.lineHeight ?? NOTE_DEFAULTS.lineHeight;
+    return NOTE_TOP_GAP + lineCount * lineHeight;
+  });
   /**
-   * Height of the legend strip when it sits under the plot, else 0. The
-   * x-axis label and anything else drawn against the svg's bottom edge
-   * moves up by this much.
+   * Height kept at the svg's bottom edge for a legend under the plot and
+   * the note beneath it. The x-axis label and anything else drawn against
+   * the bottom edge moves up by this much.
    */
-  const bottomLegendHeight = computed(() =>
-    legendAtBottom.value ? legendHeight.value : 0,
+  const footerHeight = computed(
+    () => (legendAtBottom.value ? legendHeight.value : 0) + noteHeight.value,
   );
 
   const padding = computed(() => {
@@ -292,7 +412,7 @@ export function useChartPadding(opts: ChartPaddingOptions) {
         (opts.xLabel()
           ? CARTESIAN_BOTTOM_PADDING.withXLabel
           : CARTESIAN_BOTTOM_PADDING.plain) +
-        bottomLegendHeight.value +
+        footerHeight.value +
         extra.bottom,
       left: horizontalPadding.value.left,
       right: horizontalPadding.value.right,
@@ -302,14 +422,15 @@ export function useChartPadding(opts: ChartPaddingOptions) {
   // Y-center of the first inline-legend row. On top it sits at the top of
   // the padding band (just below any title), so any user-supplied
   // `extraPadding.top` becomes empty room between the legend and the
-  // plot; at the bottom it fills the last rows of the svg, under the
-  // x-axis label. Subsequent rows are offset by `INLINE_LEGEND_ROW_HEIGHT`.
+  // plot; at the bottom it fills the last rows of the svg above the note,
+  // under the x-axis label. Subsequent rows are offset by
+  // `INLINE_LEGEND_ROW_HEIGHT`.
   const legendY = computed(() => {
     if (!legendAtBottom.value) {
       return titleHeight.value + INLINE_LEGEND_ROW_HEIGHT / 2;
     }
     const svgBottom = opts.height() + (opts.extraBelowHeight?.() ?? 0);
-    return svgBottom - legendHeight.value + INLINE_LEGEND_ROW_HEIGHT / 2;
+    return svgBottom - footerHeight.value + INLINE_LEGEND_ROW_HEIGHT / 2;
   });
 
   const innerH = computed(
@@ -329,14 +450,24 @@ export function useChartPadding(opts: ChartPaddingOptions) {
       height: innerH.value,
     };
   });
+  // The bounds the title, subtitle and note align against: the part of
+  // the plot in view, so centered or right-aligned text stays on screen.
+  const textBounds = computed(() => ({
+    ...bounds.value,
+    right: bounds.value.left + textWidth.value,
+    width: textWidth.value,
+  }));
   return {
     padding,
     legendY,
-    bottomLegendHeight,
+    footerHeight,
+    subtitleLines,
+    noteLines,
     inlineLegendLayout,
     innerW,
     innerH,
     bounds,
+    textBounds,
   };
 }
 

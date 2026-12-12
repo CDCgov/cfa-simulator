@@ -95,7 +95,7 @@ async function savedSvg(page: Page, map: ReturnType<Page["locator"]>) {
   return xml;
 }
 
-test("a saved image carries the labels, title and legend the page draws around the map", async ({
+test("a saved image carries the labels, title, legend and note the page draws around the map", async ({
   page,
 }) => {
   await page.goto(
@@ -139,9 +139,20 @@ test("a saved image carries the labels, title and legend the page draws around t
   expect(scaledXml).toContain(">US population (2020)</text>");
   // The ticks are dimmed by their container, not by their own element.
   expect(scaledXml).toMatch(/<text[^>]* opacity="0\.7"[^>]*>[\d.]+M<\/text>/);
+
+  // The subtitle comes with the header, and the note is drawn under the map.
+  await page.goto("./cfasim-ui/charts/choropleth-map#subtitle-and-note");
+  const noted = await mapAt(page, "subtitle-note-map");
+  const notedXml = await savedSvg(page, noted);
+  expect(notedXml).toContain(">Reported in the last 7 days</text>");
+  const noteY = /<text[^>]* y="([\d.]+)"[^>]*>Source: simulated data/.exec(
+    notedXml,
+  )![1];
+  const mapBox = (await noted.locator("> svg").first().boundingBox())!;
+  expect(Number(noteY)).toBeGreaterThan(mapBox.height);
 });
 
-test('a title and legend set to "expanded" show only in the expanded map and its exports', async ({
+test('a title, subtitle, legend and note set to "expanded" show only in the expanded map and its exports', async ({
   page,
 }) => {
   await page.goto(
@@ -149,16 +160,31 @@ test('a title and legend set to "expanded" show only in the expanded map and its
   );
   const map = await mapAt(page, "expanded-title-map");
   const header = map.locator(".choropleth-header");
+  const note = map.locator(".choropleth-note");
   await expect(map.locator("path.state-path").first()).toBeVisible();
   await expect(header).toHaveCount(0);
-  const before = await map.locator("> svg").first().boundingBox();
+  await expect(note).toHaveCount(0);
+  // Where the svg sits in the map's box, whatever the page has scrolled to.
+  const layout = () =>
+    map.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const svg = element
+        .querySelector(":scope > svg")!
+        .getBoundingClientRect();
+      return { top: svg.top - box.top, svg: svg.height, map: box.height };
+    });
+  const before = await layout();
 
   const xml = await savedSvg(page, map);
   expect(xml).toContain(">Cases by State</text>");
+  // The subtitle goes where the title goes.
+  expect(xml).toContain(">Reported in the last 7 days</text>");
+  expect(xml).toContain(">Source: simulated data.</text>");
   expect(xml).toContain("<linearGradient");
   // Drawn for the export alone: the page is as it was.
   await expect(header).toHaveCount(0);
-  expect(await map.locator("> svg").first().boundingBox()).toEqual(before);
+  await expect(note).toHaveCount(0);
+  expect(await layout()).toEqual(before);
 
   await map.getByRole("button", { name: "Chart options" }).click();
   await page.getByRole("menuitem", { name: "Fullscreen" }).click();

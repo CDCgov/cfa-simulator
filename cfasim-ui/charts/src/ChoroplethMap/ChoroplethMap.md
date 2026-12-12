@@ -280,7 +280,9 @@ import statesTopo from "us-atlas/states-10m.json";
 off the map on the page, for a page that states it itself, and draw it in
 the expanded view and in the images the menu saves or copies (see
 [LineChart](./line-chart#title-and-legend-only-where-the-chart-stands-alone)).
-`:legend="false"` still means no legend anywhere.
+`show-subtitle` and `show-note` do the same for the subtitle and the note;
+the subtitle goes where `show-title` puts the title unless `show-subtitle`
+says otherwise. `:legend="false"` still means no legend anywhere.
 
 <ComponentDemo lazy :ready="geoReady">
   <ChoroplethMap
@@ -292,9 +294,12 @@ the expanded view and in the images the menu saves or copies (see
       { id: '12', value: 70 },
     ]"
     title="Cases by State"
+    subtitle="Reported in the last 7 days"
+    note="Source: simulated data."
     :legend-title="'Cases'"
     show-title="expanded"
     show-legend="expanded"
+    show-note="expanded"
     :height="400"
     data-testid="expanded-title-map"
   />
@@ -306,9 +311,53 @@ the expanded view and in the images the menu saves or copies (see
   :topology="statesTopo"
   :data="data"
   title="Cases by State"
+  subtitle="Reported in the last 7 days"
+  note="Source: simulated data."
   :legend-title="'Cases'"
   show-title="expanded"
   show-legend="expanded"
+  show-note="expanded"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+### Subtitle and note
+
+`subtitle` adds smaller, lighter text under the title, and `note` adds text
+under the map: a source, a caveat, a method. Both wrap to the map's width,
+and `\n` forces a line break. `subtitleStyle` and `noteStyle` take the same
+fields as `titleStyle`. Both are drawn in the images the menu saves or
+copies.
+
+<ComponentDemo lazy :ready="geoReady">
+  <ChoroplethMap
+    :topology="statesTopo"
+    :data="[
+      { id: '06', value: 100 },
+      { id: '36', value: 80 },
+      { id: '48', value: 90 },
+      { id: '12', value: 70 },
+    ]"
+    title="Cases by State"
+    subtitle="Reported in the last 7 days"
+    note="Source: simulated data. States without a report are shown in grey."
+    :legend-title="'Cases'"
+    :height="400"
+    data-testid="subtitle-note-map"
+  />
+
+<template #code>
+
+```vue
+<ChoroplethMap
+  :topology="statesTopo"
+  :data="data"
+  title="Cases by State"
+  subtitle="Reported in the last 7 days"
+  note="Source: simulated data. States without a report are shown in grey."
+  :legend-title="'Cases'"
 />
 ```
 

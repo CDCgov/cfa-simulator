@@ -1,4 +1,4 @@
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import type { ChartBaseProps } from "./chartProps.js";
 import { useChartDefaults } from "./chartDefaults.js";
 import {
@@ -47,6 +47,21 @@ export function useChartCommon(props: ChartBaseProps) {
     }),
   );
 
+  // The svg is one labeled image, so its subtitle and note reach screen
+  // readers as its description.
+  const subtitleId = useId();
+  const noteId = useId();
+  /** `aria-describedby` for the svg, given the subtitle and note it draws. */
+  function describedBy(
+    subtitle: string | undefined,
+    note: string | undefined,
+  ): string | undefined {
+    const ids: string[] = [];
+    if (subtitle) ids.push(subtitleId);
+    if (note) ids.push(noteId);
+    return ids.length > 0 ? ids.join(" ") : undefined;
+  }
+
   const hasTooltipSlot = computed(
     () => !!props.tooltipData || !!chartDefaults.tooltipTrigger.value,
   );
@@ -59,6 +74,11 @@ export function useChartCommon(props: ChartBaseProps) {
     legendResolved,
     hasTooltipSlot,
     chartTitleStyle: chartDefaults.titleStyle,
+    chartSubtitleStyle: chartDefaults.subtitleStyle,
+    chartNoteStyle: chartDefaults.noteStyle,
+    subtitleId,
+    noteId,
+    describedBy,
     chartTooltipTrigger: chartDefaults.tooltipTrigger,
   };
 }

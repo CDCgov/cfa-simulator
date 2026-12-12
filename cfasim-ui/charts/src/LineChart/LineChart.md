@@ -844,13 +844,60 @@ grows automatically for additional lines.
   </template>
 </ComponentDemo>
 
+### Subtitle and note
+
+`subtitle` adds smaller, lighter text under the title. `note` adds text at
+the bottom of the chart, under the x-axis label and a bottom legend: a
+source, a caveat, a method. Both wrap to the plot width, and `\n` forces a
+line break. Their lines come out of the chart's `height`, so the plot
+shrinks to make room.
+
+`subtitleStyle` and `noteStyle` take the same fields as `titleStyle`, and
+the subtitle follows the title's `align` unless it has one of its own. Both
+are drawn in the images the menu saves or copies, and either can be left
+for the expanded view and those images alone with `show-subtitle` and
+`show-note` (see
+[Title and legend only where the chart stands alone](#title-and-legend-only-where-the-chart-stands-alone)).
+`BarChart`, `Heatmap` and `ChoroplethMap` take the same props.
+
+<ComponentDemo>
+  <LineChart
+    :data="[0, 4, 8, 15, 22, 30, 28, 20, 12, 5, 2]"
+    :height="260"
+    title="Daily ED visits"
+    subtitle="Influenza-like illness, last 11 days"
+    note="Source: simulated data. Counts for the most recent days are provisional and are revised as late reports arrive."
+    x-label="Days"
+    y-label="Cases"
+    data-testid="subtitle-note-chart"
+  />
+
+<template #code>
+
+```vue
+<LineChart
+  :data="[0, 4, 8, 15, 22, 30, 28, 20, 12, 5, 2]"
+  :height="260"
+  title="Daily ED visits"
+  subtitle="Influenza-like illness, last 11 days"
+  note="Source: simulated data. Counts for the most recent days are provisional and are revised as late reports arrive."
+  x-label="Days"
+  y-label="Cases"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ### Font sizes
 
-Every text element on the chart has its own style prop and default size (in px). The text-styling props (`axisLabelStyle`, `tickLabelStyle`, `legendStyle`) take a `LabelStyle` (`{ fontSize?, color?, fontWeight? }`), and `titleStyle` adds `lineHeight` and `align`. Unset fields fall back to the defaults below.
+Every text element on the chart has its own style prop and default size (in px). The text-styling props (`axisLabelStyle`, `tickLabelStyle`, `legendStyle`) take a `LabelStyle` (`{ fontSize?, color?, fontWeight? }`), and `titleStyle`, `subtitleStyle` and `noteStyle` add `lineHeight` and `align`. Unset fields fall back to the defaults below.
 
 | Chart part                                  | Prop / field                         | Type         | Default size |
 | ------------------------------------------- | ------------------------------------ | ------------ | -----------: |
 | Title                                       | `titleStyle`                         | `TitleStyle` |           14 |
+| Subtitle                                    | `subtitleStyle`                      | `TitleStyle` |           12 |
+| Note                                        | `noteStyle`                          | `TitleStyle` |           11 |
 | Axis labels (`xLabel` / `yLabel`)           | `axisLabelStyle`                     | `LabelStyle` |           13 |
 | Axis tick labels (the numbers on each axis) | `tickLabelStyle`                     | `LabelStyle` |           10 |
 | Inline legend                               | `legendStyle`                        | `LabelStyle` |           11 |
@@ -928,9 +975,9 @@ provideChartDefaults({
 </script>
 ```
 
-The defaults are `tooltipTrigger`, `titleStyle`, `axisLabelStyle`,
-`tickLabelStyle` and `legendStyle`. Pass a ref or a getter to change them
-after setup. A nested call layers over the defaults above it, and a chart
+The defaults are `tooltipTrigger`, `titleStyle`, `subtitleStyle`,
+`noteStyle`, `axisLabelStyle`, `tickLabelStyle` and `legendStyle`. Pass a
+ref or a getter to change them after setup. A nested call layers over the defaults above it, and a chart
 opts out of a provided trigger with `tooltip-trigger="none"`.
 
 ## Line styles
@@ -2866,8 +2913,11 @@ leaves the page: expanded, it covers those headings, and a saved image does
 not include them. `show-title="expanded"` leaves the title off the chart on
 the page and draws it in the expanded view and in the images the menu saves
 or copies; `show-legend="expanded"` does the same for the legend, and each
-works without the other. Both default to `"always"`. BarChart, Heatmap and
-ChoroplethMap take the same props.
+works without the other. Both default to `"always"`. `show-subtitle` and
+`show-note` do the same for the subtitle and the note: the subtitle goes
+where `show-title` puts the title unless `show-subtitle` says otherwise, and
+the note defaults to `"always"`. BarChart, Heatmap and ChoroplethMap take the
+same props.
 
 An image saved from the page keeps the chart's size, so the title and legend
 take their rows from the plot, as they do in a chart that always shows them;
@@ -2960,8 +3010,10 @@ until the user clicks Download:
 A chart with nothing to operate inside it is exposed as a single labeled
 image, so screen readers announce one accessible name instead of wandering
 through the individual marks: when the chart has a `title`, the `<svg>` gets
-`role="img"` and an `aria-label` set to the title. The menu and download
-controls live outside the `<svg>`, so they stay reachable regardless.
+`role="img"` and an `aria-label` set to the title. A `subtitle` and a
+`note` are announced after that name, as the chart's description. The menu
+and download controls live outside the `<svg>`, so they stay reachable
+regardless.
 
 A chart with a tooltip or a draggable marker has keyboard stops inside the
 `<svg>`, which an `img` would hide, so its default role is `figure`.

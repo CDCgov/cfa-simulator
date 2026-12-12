@@ -10,6 +10,8 @@ export interface ChartDefaults {
   /** Show the tooltip on hover or click without setting it per chart. */
   tooltipTrigger?: "hover" | "click";
   titleStyle?: TitleStyle;
+  subtitleStyle?: TitleStyle;
+  noteStyle?: TitleStyle;
   axisLabelStyle?: LabelStyle;
   tickLabelStyle?: LabelStyle;
   legendStyle?: LabelStyle;
@@ -23,9 +25,16 @@ const CHART_DEFAULTS_KEY =
   >;
 
 type StyleKey =
-  "titleStyle" | "axisLabelStyle" | "tickLabelStyle" | "legendStyle";
+  | "titleStyle"
+  | "subtitleStyle"
+  | "noteStyle"
+  | "axisLabelStyle"
+  | "tickLabelStyle"
+  | "legendStyle";
 const STYLE_KEYS: StyleKey[] = [
   "titleStyle",
+  "subtitleStyle",
+  "noteStyle",
   "axisLabelStyle",
   "tickLabelStyle",
   "legendStyle",
@@ -93,6 +102,8 @@ export function useChartDefaults(props: ChartDefaultProps): {
   return {
     tooltipTrigger: computed(() => resolved.value.tooltipTrigger),
     titleStyle: computed(() => resolved.value.titleStyle),
+    subtitleStyle: computed(() => resolved.value.subtitleStyle),
+    noteStyle: computed(() => resolved.value.noteStyle),
     axisLabelStyle: computed(() => resolved.value.axisLabelStyle),
     tickLabelStyle: computed(() => resolved.value.tickLabelStyle),
     legendStyle: computed(() => resolved.value.legendStyle),

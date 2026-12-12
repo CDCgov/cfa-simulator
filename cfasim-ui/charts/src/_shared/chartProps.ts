@@ -14,17 +14,18 @@ import type { ChartPadding } from "./useChartPadding.js";
 import type { ChartPartVisibility } from "./useChartPartVisibility.js";
 
 /**
- * Visual styling for the chart title. All fields optional; unspecified
- * fields fall back to the chart's defaults (font-size 14, line-height 18,
- * font-weight 600, currentColor, align "left"). `lineHeight` is in pixels
- * and controls spacing between lines when the title contains `\n`.
+ * Visual styling for the chart title, subtitle or note. All fields
+ * optional; unspecified fields fall back to the chart's defaults, which
+ * for the title are font-size 14, line-height 18, font-weight 600,
+ * currentColor, align "left" (`subtitleStyle` and `noteStyle` list
+ * theirs). `lineHeight` is in pixels and controls spacing between lines.
  */
 export interface TitleStyle {
   fontSize?: number;
   lineHeight?: number;
   color?: string;
   fontWeight?: number | string;
-  /** Horizontal alignment of the title. Default: `"left"`. */
+  /** Horizontal alignment of the text. Default: `"left"`. */
   align?: "left" | "center" | "right";
 }
 
@@ -130,12 +131,39 @@ export interface ChartBaseProps {
   /** Styling for the chart title. See `TitleStyle`. */
   titleStyle?: TitleStyle;
   /**
+   * Secondary text under the title, smaller and lighter. Wraps to the
+   * plot width, and `\n` forces a line break. Drawn with or without a
+   * `title`.
+   */
+  subtitle?: string;
+  /**
+   * Styling for the subtitle. Defaults: font-size 12, line-height 16,
+   * font-weight 400, and the title's `align`. See `TitleStyle`.
+   */
+  subtitleStyle?: TitleStyle;
+  /**
+   * Text at the bottom of the chart, under the x-axis label and a bottom
+   * legend: a source, a caveat, a method. Wraps to the plot width, and
+   * `\n` forces a line break. Its lines come out of the chart's `height`,
+   * so the plot shrinks to make room.
+   */
+  note?: string;
+  /**
+   * Styling for the note. Defaults: font-size 11, line-height 14,
+   * font-weight 400, align `"left"`. See `TitleStyle`.
+   */
+  noteStyle?: TitleStyle;
+  /**
    * When the title is drawn. `"expanded"` leaves it off the chart on the
    * page, for a page that states it itself, and draws it in the expanded
    * view and in the images the menu saves or copies. Defaults to
    * `"always"`.
    */
   showTitle?: ChartPartVisibility;
+  /** When the subtitle is drawn, as `showTitle`. Defaults to `showTitle`. */
+  showSubtitle?: ChartPartVisibility;
+  /** When the note is drawn, as `showTitle`. Defaults to `"always"`. */
+  showNote?: ChartPartVisibility;
   /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
   showLegend?: ChartPartVisibility;
   /**
@@ -150,7 +178,8 @@ export interface ChartBaseProps {
    * Accessible name for the chart, announced by screen readers via the
    * `<svg>`'s `aria-label`. Defaults to the `title` prop. The individual
    * marks aren't exposed to assistive tech, so set this to a short summary of
-   * what the chart shows.
+   * what the chart shows. The `subtitle` and `note` are announced after it,
+   * as the chart's description.
    */
   ariaLabel?: string;
   /** Styling for axis labels (the `xLabel` / `yLabel` text). */

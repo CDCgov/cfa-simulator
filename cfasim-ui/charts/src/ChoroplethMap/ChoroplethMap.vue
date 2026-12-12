@@ -89,6 +89,8 @@ import {
   TITLE_FONT_SIZE,
   TITLE_LINE_HEIGHT,
   TITLE_FONT_WEIGHT,
+  SUBTITLE_DEFAULTS,
+  NOTE_DEFAULTS,
   type MapTheme,
   type TitleStyle,
   type LabelStyle,
@@ -340,12 +342,37 @@ const props = withDefaults(
     /** Styling for the map title. See `TitleStyle`. */
     titleStyle?: TitleStyle;
     /**
+     * Secondary text under the title, smaller and lighter. Wraps to the
+     * map's width, and `\n` forces a line break. Drawn with or without a
+     * `title`.
+     */
+    subtitle?: string;
+    /**
+     * Styling for the subtitle. Defaults: font-size 12, line-height 16,
+     * font-weight 400, and the title's `align`. See `TitleStyle`.
+     */
+    subtitleStyle?: TitleStyle;
+    /**
+     * Text under the map: a source, a caveat, a method. Wraps to the
+     * map's width, and `\n` forces a line break.
+     */
+    note?: string;
+    /**
+     * Styling for the note. Defaults: font-size 11, line-height 14,
+     * font-weight 400, align `"left"`. See `TitleStyle`.
+     */
+    noteStyle?: TitleStyle;
+    /**
      * When the title is drawn. `"expanded"` leaves it off the chart on the
      * page, for a page that states it itself, and draws it in the expanded
      * view and in the images the menu saves or copies. Defaults to
      * `"always"`.
      */
     showTitle?: ChartPartVisibility;
+    /** When the subtitle is drawn, as `showTitle`. Defaults to `showTitle`. */
+    showSubtitle?: ChartPartVisibility;
+    /** When the note is drawn, as `showTitle`. Defaults to `"always"`. */
+    showNote?: ChartPartVisibility;
     /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
     showLegend?: ChartPartVisibility;
     /**
@@ -788,6 +815,38 @@ const titleInlineStyle = computed(() => {
   };
   if (s?.color) style.color = s.color;
   return style;
+});
+
+/** Inline style for the subtitle or the note: its defaults under the overrides. */
+function secondaryTextStyle(
+  s: TitleStyle | undefined,
+  defaults: { fontSize: number; lineHeight: number; fontWeight: number },
+  align: TitleStyle["align"],
+) {
+  const style: Record<string, string> = {
+    "font-size": `${s?.fontSize ?? defaults.fontSize}px`,
+    "line-height": `${s?.lineHeight ?? defaults.lineHeight}px`,
+    "font-weight": String(s?.fontWeight ?? defaults.fontWeight),
+    "text-align": align ?? "left",
+  };
+  // A custom color is drawn as given, without the default dimming.
+  if (s?.color) {
+    style.color = s.color;
+    style.opacity = "1";
+  }
+  return style;
+}
+const subtitleInlineStyle = computed(() => {
+  const s = chartDefaults.subtitleStyle.value;
+  return secondaryTextStyle(
+    s,
+    SUBTITLE_DEFAULTS,
+    s?.align ?? chartDefaults.titleStyle.value?.align,
+  );
+});
+const noteInlineStyle = computed(() => {
+  const s = chartDefaults.noteStyle.value;
+  return secondaryTextStyle(s, NOTE_DEFAULTS, s?.align);
 });
 // Imperative path bookkeeping. Plain Maps rather than refs — Vue never reads
 // these from a render scope, so mutating them does not trigger re-renders.
@@ -4124,6 +4183,8 @@ function scheduleOverlayLayout() {
   if (overlayLayoutFrame) return;
   overlayLayoutFrame = requestAnimationFrame(() => {
     overlayLayoutFrame = 0;
+    // A header that changes height moves the svg without resizing it.
+    pinToSvgBox(canvasRef.value);
     pinToSvgBox(cityOverlayRef.value);
     renderCityLayer();
     renderStateLabelLayer();
@@ -4930,6 +4991,15 @@ const partVisibility = useChartPartVisibility();
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+// The subtitle goes where the title goes unless it is given its own mode.
+const subtitleShown = partVisibility.shown(
+  () => props.showSubtitle ?? props.showTitle,
+);
+const noteShown = partVisibility.shown(() => props.showNote);
+const shownSubtitle = computed(() =>
+  subtitleShown.value ? props.subtitle : undefined,
+);
+const shownNote = computed(() => (noteShown.value ? props.note : undefined));
 
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
@@ -4948,16 +5018,17 @@ const { announcement: menuAnnouncement, copy: copyToClipboard } =
   useCopyFeedback();
 
 // A saved or copied image carries what the page draws around the svg: the
-// state labels and cities, and the title and legend.
+// state labels and cities, the title, subtitle and legend, and the note.
 function composeExport(clone: SVGSVGElement, live: SVGSVGElement) {
   const stops: string[] = [];
   for (let step = 0; step <= 10; step++)
     stops.push(interpolateColor(step / 10));
+  const part = (selector: string) =>
+    containerRef.value?.querySelector<HTMLElement>(selector) ?? null;
   composeMapExport(clone, live, {
     overlay: cityOverlayRef.value,
-    header:
-      containerRef.value?.querySelector<HTMLElement>(".choropleth-header") ??
-      null,
+    header: part(".choropleth-header"),
+    footer: part(".choropleth-note"),
     gradientStops: stops,
   });
 }
@@ -5134,6 +5205,7 @@ watch(
     // Title/legend form an in-flow header above the map; toggling it moves the
     // map svg, so re-pin the overlay to match.
     shownTitle.value,
+    shownSubtitle.value,
     legendVisible.value,
     props.legendTitle,
     // State-label deps, active only while the prop is on so a cities-only
@@ -5229,13 +5301,23 @@ watch(
       their intrinsic px sizes regardless of how the browser scales the
       viewBox to fit the container.
     -->
-      <div v-if="shownTitle || legendVisible" class="choropleth-header">
+      <div
+        v-if="shownTitle || shownSubtitle || legendVisible"
+        class="choropleth-header"
+      >
         <div
           v-if="shownTitle"
           class="choropleth-title"
           :style="titleInlineStyle"
         >
           {{ shownTitle }}
+        </div>
+        <div
+          v-if="shownSubtitle"
+          class="choropleth-subtitle"
+          :style="subtitleInlineStyle"
+        >
+          {{ shownSubtitle }}
         </div>
         <div
           v-if="legendVisible"
@@ -5354,6 +5436,9 @@ watch(
           :style="cityLayerStyle"
         />
       </svg>
+      <div v-if="shownNote" class="choropleth-note" :style="noteInlineStyle">
+        {{ shownNote }}
+      </div>
       <ChartZoomControls
         v-if="showZoomControls"
         :can-zoom-in="scaleK < maxScale"
@@ -5593,6 +5678,26 @@ watch(
   font-weight: 600;
   line-height: 1.2;
   white-space: pre-line;
+}
+
+.choropleth-subtitle,
+.choropleth-note {
+  white-space: pre-line;
+  opacity: 0.75;
+}
+
+.choropleth-subtitle {
+  width: 100%;
+}
+
+/* Sits close under the title, inside the header's wider gap. */
+.choropleth-title + .choropleth-subtitle {
+  margin-top: -8px;
+}
+
+/* In flow under the map, so a saved image carries it below the map. */
+.choropleth-note {
+  margin-top: 6px;
 }
 
 .choropleth-legend {

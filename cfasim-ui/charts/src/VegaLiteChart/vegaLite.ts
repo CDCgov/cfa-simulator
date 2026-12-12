@@ -144,9 +144,10 @@ export function vegaLiteToChart(
   const units = flatten(spec, warn, opts.data !== undefined);
   const rows = (u: Unit) => opts.data ?? u.data ?? [];
 
-  const title = titleOf(spec.title);
+  const { title, subtitle } = titleOf(spec.title);
   const common = {
     ...(title !== undefined && { title }),
+    ...(subtitle !== undefined && { subtitle }),
     ...(typeof spec.width === "number" && { width: spec.width }),
     ...(typeof spec.height === "number" && { height: spec.height }),
   };
@@ -221,10 +222,15 @@ function rowsOf(
   return undefined;
 }
 
-function titleOf(title: VegaLiteSpec["title"]): string | undefined {
-  if (title === undefined) return undefined;
-  const text = typeof title === "string" ? title : title.text;
-  return Array.isArray(text) ? text.join("\n") : text;
+function titleOf(title: VegaLiteSpec["title"]): {
+  title?: string;
+  subtitle?: string;
+} {
+  if (title === undefined) return {};
+  if (typeof title === "string") return { title };
+  const lines = (text: string | string[] | undefined) =>
+    Array.isArray(text) ? text.join("\n") : text;
+  return { title: lines(title.text), subtitle: lines(title.subtitle) };
 }
 
 /** A row's value for `field`, following dots into nested objects. */

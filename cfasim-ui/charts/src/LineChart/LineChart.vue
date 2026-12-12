@@ -31,7 +31,7 @@ import {
   type IntervalStyle,
   type ChartTooltipInterval,
   ChartAxisLabels,
-  ChartTitle,
+  ChartText,
   ChartZoomControls,
   ChartPlotClip,
   ChartBrushRect,
@@ -454,6 +454,11 @@ const {
   legendResolved,
   hasTooltipSlot,
   chartTitleStyle,
+  chartSubtitleStyle,
+  chartNoteStyle,
+  subtitleId,
+  noteId,
+  describedBy,
   chartTooltipTrigger,
 } = useChartCommon(props);
 
@@ -640,6 +645,18 @@ const partVisibility = useChartPartVisibility();
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
+// The subtitle goes where the title goes unless it is given its own mode.
+const subtitleShown = partVisibility.shown(
+  () => props.showSubtitle ?? props.showTitle,
+);
+const noteShown = partVisibility.shown(() => props.showNote);
+const shownSubtitle = computed(() =>
+  subtitleShown.value ? props.subtitle : undefined,
+);
+const shownNote = computed(() => (noteShown.value ? props.note : undefined));
+const chartDescribedBy = computed(() =>
+  describedBy(shownSubtitle.value, shownNote.value),
+);
 
 const {
   isHidden,
@@ -1521,7 +1538,7 @@ const sectionLabels = computed<{
       : 0;
   const extraHeight = Math.max(
     0,
-    rowsBottom + xLabelSpace - (height.value - bottomLegendHeight.value),
+    rowsBottom + xLabelSpace - (height.value - footerHeight.value),
   );
   return { labels: items, extraHeight };
 });
@@ -2214,11 +2231,14 @@ const {
   height,
   padding,
   legendY,
-  bottomLegendHeight,
+  footerHeight,
+  subtitleLines,
+  noteLines,
   inlineLegendLayout,
   innerW,
   innerH,
   bounds,
+  textBounds,
   hoverIndex,
   tooltipRef,
   tooltipPos,
@@ -2245,6 +2265,11 @@ const {
   height: () => props.height,
   title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
+  subtitle: () => shownSubtitle.value,
+  subtitleStyle: () => chartSubtitleStyle.value,
+  note: () => shownNote.value,
+  noteStyle: () => chartNoteStyle.value,
+  fontFamily: () => chartFontFamily.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
   debounce: () => props.debounce,
@@ -2965,6 +2990,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         :height="totalHeight"
         :role="svgRole || undefined"
         :aria-label="chartAriaLabel || undefined"
+        :aria-describedby="chartDescribedBy"
       >
         <ChartPlotClip
           v-if="isZoomed"
@@ -2983,10 +3009,17 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           :inner-h="innerH + sectionLayout.barOffset"
           :open="{ left: clipOpen.left, right: clipOpen.right }"
         />
-        <ChartTitle
+        <ChartText
           :title="shownTitle"
           :title-style="chartTitleStyle"
-          :bounds="bounds"
+          :subtitle-lines="subtitleLines"
+          :subtitle-style="chartSubtitleStyle"
+          :subtitle-id="subtitleId"
+          :note-lines="noteLines"
+          :note-style="chartNoteStyle"
+          :note-id="noteId"
+          :bounds="textBounds"
+          :height="totalHeight"
         />
         <!-- inline legend -->
         <defs v-if="colorScaleResolved">
@@ -3153,7 +3186,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           :padding="padding"
           :inner-w="innerW"
           :inner-h="innerH"
-          :height="totalHeight - bottomLegendHeight"
+          :height="totalHeight - footerHeight"
           :label-style="axisLabelResolved"
         />
         <!-- x-axis label, on the left of the first section label row -->

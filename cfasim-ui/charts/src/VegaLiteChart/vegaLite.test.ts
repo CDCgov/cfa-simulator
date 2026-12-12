@@ -29,7 +29,7 @@ function translate<T extends "LineChart" | "BarChart" | "Heatmap">(
 describe("vegaLiteToChart: LineChart", () => {
   it("splits color into sorted series, maps scales/formats, and handles ordinal x", () => {
     const { props, warnings } = translate("LineChart", {
-      title: { text: ["Cases", "by region"] },
+      title: { text: ["Cases", "by region"], subtitle: "Weekly counts" },
       width: 400,
       data: { values: cases },
       mark: { type: "line", interpolate: "monotone", point: true },
@@ -53,6 +53,7 @@ describe("vegaLiteToChart: LineChart", () => {
     expect(warnings).toEqual([]);
     expect(props).toMatchObject({
       title: "Cases\nby region",
+      subtitle: "Weekly counts",
       width: 400,
       xLabel: "Day",
       yGrid: true,

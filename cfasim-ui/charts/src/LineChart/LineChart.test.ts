@@ -444,7 +444,7 @@ describe("LineChart", () => {
   describe("menu downloads, clipboard, and fullscreen", () => {
     beforeEach(() => vi.restoreAllMocks());
 
-    it('draws a title or legend set to "expanded" only expanded and in exports', async () => {
+    it('draws a title, subtitle, note or legend set to "expanded" only expanded and in exports', async () => {
       // What the export was handed, read while it was being saved.
       let saved = "";
       vi.spyOn(download, "saveSvg").mockImplementation((svg) => {
@@ -456,7 +456,10 @@ describe("LineChart", () => {
         props: {
           series: [{ data: [1, 2, 3], legend: "Observed" }],
           title: "Weekly cases",
+          subtitle: "By report date",
+          note: "Source: line list",
           showTitle: "expanded",
+          showNote: "expanded",
           height: 200,
           width: 400,
         },
@@ -465,23 +468,37 @@ describe("LineChart", () => {
       await nextTick();
       const text = () =>
         document.querySelector(".line-chart-wrapper > svg")!.textContent;
-      // The two are separate: the legend, left at "always", stays.
+      // The parts are separate: the legend, left at "always", stays. The
+      // subtitle goes with the title until it has a mode of its own.
       expect(text()).not.toContain("Weekly cases");
+      expect(text()).not.toContain("By report date");
+      expect(text()).not.toContain("Source: line list");
       expect(text()).toContain("Observed");
 
       // Drawn for the export, and taken out again.
       menuItem(wrapper, "Save SVG").action();
       await vi.waitFor(() => expect(saved).toContain("Weekly cases"));
+      expect(saved).toContain("By report date");
+      expect(saved).toContain("Source: line list");
       await nextTick();
       expect(text()).not.toContain("Weekly cases");
+      expect(text()).not.toContain("Source: line list");
 
       await wrapper.setProps({ fullscreen: true });
       await nextTick();
       expect(text()).toContain("Weekly cases");
+      expect(text()).toContain("By report date");
+      expect(text()).toContain("Source: line list");
 
-      await wrapper.setProps({ fullscreen: false, showLegend: "expanded" });
+      await wrapper.setProps({
+        fullscreen: false,
+        showLegend: "expanded",
+        showSubtitle: "always",
+      });
       await nextTick();
       expect(text()).not.toContain("Observed");
+      expect(text()).not.toContain("Weekly cases");
+      expect(text()).toContain("By report date");
       wrapper.unmount();
       document.body.style.overflow = "";
     });

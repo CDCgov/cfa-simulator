@@ -35,6 +35,12 @@ export interface ChartFoundationOptions {
   height: () => number | undefined;
   title: () => string | undefined;
   titleStyle: () => TitleStyle | undefined;
+  subtitle: () => string | undefined;
+  subtitleStyle: () => TitleStyle | undefined;
+  note: () => string | undefined;
+  noteStyle: () => TitleStyle | undefined;
+  /** Font the chart's text renders in (`useChartFontFamily`). */
+  fontFamily: () => string;
   xLabel: () => string | undefined;
   yLabel: () => string | undefined;
   debounce: () => number | undefined;
@@ -173,14 +179,22 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
   const {
     padding,
     legendY,
-    bottomLegendHeight,
+    footerHeight,
+    subtitleLines,
+    noteLines,
     inlineLegendLayout,
     innerW,
     innerH,
     bounds,
+    textBounds,
   } = useChartPadding({
     title: opts.title,
     titleStyle: opts.titleStyle,
+    subtitle: opts.subtitle,
+    subtitleStyle: opts.subtitleStyle,
+    note: opts.note,
+    noteStyle: opts.noteStyle,
+    fontFamily: opts.fontFamily,
     xLabel: opts.xLabel,
     yLabel: opts.yLabel,
     inlineLegendLabels: opts.inlineLegendLabels,
@@ -188,6 +202,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     legendLayout: opts.legendLayout,
     legendExtraHeight: opts.legendExtraHeight,
     width: () => width.value,
+    viewportWidth: () => viewportWidth.value,
     height: () => height.value,
     extraBelowHeight: opts.extraBelowHeight,
     extraPadding: opts.chartPadding,
@@ -265,11 +280,14 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     height,
     padding,
     legendY,
-    bottomLegendHeight,
+    footerHeight,
+    subtitleLines,
+    noteLines,
     inlineLegendLayout,
     innerW,
     innerH,
     bounds,
+    textBounds,
     hoverIndex,
     tooltipRef,
     tooltipPos,
