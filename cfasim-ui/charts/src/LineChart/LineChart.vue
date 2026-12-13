@@ -76,6 +76,7 @@ import {
   LEGEND_DASH,
   type DotShape,
   type PerPoint,
+  type PointContext,
   atPoint,
   isPointFn,
   uniformPoint,
@@ -1097,6 +1098,30 @@ interface DotPoint {
   d?: string;
 }
 
+/** The point a `PerPoint` style function styles at `index`. */
+function pointContext(
+  s: ResolvedSeries,
+  seriesIndex: number,
+  index: number,
+): PointContext {
+  return {
+    value: s.data[index],
+    index,
+    x: seriesXAt(s, index) + xDisplayOffset.value,
+    seriesIndex,
+    color: s.color ?? "currentColor",
+  };
+}
+
+/** Radius of the dot a series draws at `index`. */
+function dotRadiusAt(
+  s: ResolvedSeries,
+  index: number,
+  point?: PointContext,
+): number {
+  return atPoint(s.dotRadius, index, point) ?? (s.strokeWidth ?? 1.5) + 1;
+}
+
 /** Dot positions with their `PerPoint` styles resolved. */
 function toPoints(s: ResolvedSeries, seriesIndex: number): DotPoint[] {
   const data = s.data;
@@ -1109,17 +1134,9 @@ function toPoints(s: ResolvedSeries, seriesIndex: number): DotPoint[] {
   for (let i = 0; i < data.length; i++) {
     const xv = seriesXAt(s, i);
     if (!isFinite(data[i]) || !isFinite(xv)) continue;
-    const point = fn
-      ? {
-          value: data[i],
-          index: i,
-          x: xv + xDisplayOffset.value,
-          seriesIndex,
-          color,
-        }
-      : undefined;
+    const point = fn ? pointContext(s, seriesIndex, i) : undefined;
     const x = xPixel(xv);
-    const r = atPoint(s.dotRadius, i, point) ?? (s.strokeWidth ?? 1.5) + 1;
+    const r = dotRadiusAt(s, i, point);
     // Cull by the whole circle: a large radius can reach into the window.
     if (zoomed && (x + r < left || x - r > right)) continue;
     const y = yPixel(data[i]);
@@ -1993,6 +2010,12 @@ function inPlotY(py: number): boolean {
   );
 }
 
+/** Hover dot radius on a series without larger dots of its own. */
+const HOVER_DOT_RADIUS = 4;
+
+/** Dot fills that paint nothing, which would leave a hover dot invisible. */
+const UNPAINTED_FILLS = new Set(["none", "transparent"]);
+
 /**
  * Nearest point per tooltip-visible series at the hovered x, feeding
  * both the hover dots and the tooltip values.
@@ -2010,6 +2033,11 @@ const hoverPoints = computed(() => {
     colorValue?: number;
     x: number;
     y: number;
+    r: number;
+    /** Hover dot fill: the dot's own fill, or `color` on a hollow dot. */
+    fill: string;
+    /** Path of a non-circular `dotShape`; a circle has none. */
+    d?: string;
   }[] = [];
   for (const { series: s, index: i } of tooltipSeries.value) {
     const nIdx = nearestSeriesIndex(i, targetX);
@@ -2027,19 +2055,39 @@ const hoverPoints = computed(() => {
           : nIdx !== null
             ? Number(cv[nIdx])
             : NaN;
+    const x = finite ? xPixel(seriesXAt(s, nIdx!)) : NaN;
+    const y = finite ? yPixel(value) : NaN;
+    const color =
+      (nIdx !== null && finite ? scaleColorAt(s, nIdx) : undefined) ??
+      s.color ??
+      "currentColor";
+    // The outline rings the series' own dot when that is the larger one.
+    let r = HOVER_DOT_RADIUS;
+    let fill = color;
+    if (s.dots && finite) {
+      const point = [s.dotRadius, s.dotFill].some(isPointFn)
+        ? pointContext(s, i, nIdx!)
+        : undefined;
+      r = Math.max(r, dotRadiusAt(s, nIdx!, point) + 1);
+      // A stroked dot is hollow: its fill is an interior, not its color.
+      const dotFill = s.dotStroke
+        ? undefined
+        : atPoint(s.dotFill, nIdx!, point);
+      if (dotFill && !UNPAINTED_FILLS.has(dotFill)) fill = dotFill;
+    }
     out.push({
       seriesIndex: i,
-      color:
-        (nIdx !== null && finite ? scaleColorAt(s, nIdx) : undefined) ??
-        s.color ??
-        "currentColor",
+      color,
       colorValue: isFinite(colorValue) ? colorValue : undefined,
       label: s.tooltipLabel || s.legend || undefined,
       value,
       lower: hasBounds ? Math.min(lower, upper) : undefined,
       upper: hasBounds ? Math.max(lower, upper) : undefined,
-      x: finite ? xPixel(seriesXAt(s, nIdx!)) : NaN,
-      y: finite ? yPixel(value) : NaN,
+      x,
+      y,
+      r,
+      fill,
+      d: s.dots && finite ? dotShapePath(s.dotShape, x, y, r) : undefined,
     });
   }
   return out;
@@ -3381,19 +3429,20 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           pointer-events="none"
         />
         <!-- Tooltip: hover dots -->
-        <circle
+        <g
           v-for="(dot, i) in hoverDots"
           :key="'hd' + i"
           class="legend-dim"
+          data-testid="hover-dot"
           :opacity="dimForSeries(dot.seriesIndex)"
-          :cx="dot.x"
-          :cy="dot.y"
-          r="4"
-          :fill="dot.color"
+          :fill="dot.fill"
           stroke="var(--color-bg-0, #fff)"
           stroke-width="2"
           pointer-events="none"
-        />
+        >
+          <path v-if="dot.d" :d="dot.d" />
+          <circle v-else :cx="dot.x" :cy="dot.y" :r="dot.r" />
+        </g>
         <!-- drag-to-zoom selection -->
         <ChartBrushRect v-if="brushRect" :rect="brushRect" />
         <!-- Tooltip / zoom: interaction overlay -->

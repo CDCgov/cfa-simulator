@@ -1231,6 +1231,8 @@ per side; defaults to `4`).
 
 Set `dots: true` to draw a dot at every point. `dotRadius`, `dotFill` and
 `dotStroke` style them; `line: false` keeps the dots and drops the line.
+With a tooltip, the hover dot takes the dot's size, shape and fill. A dot
+with a `dotStroke` counts as hollow, so its hover dot uses the series color.
 
 <ComponentDemo>
   <LineChart

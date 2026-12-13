@@ -86,6 +86,7 @@ export type {
   BlendMode,
   LineMarkStyle,
   PerPoint,
+  PointContext,
 } from "./chartProps.js";
 export {
   blendStyle,

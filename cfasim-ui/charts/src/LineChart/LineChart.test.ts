@@ -1276,6 +1276,48 @@ describe("LineChart", () => {
       expect(controlled.find(".tip").text()).toBe("1");
     });
 
+    it("matches the hover dot to the series' own dot size, shape, and fill", async () => {
+      const wrapper = mount(LineChart, {
+        props: {
+          ...baseProps,
+          series: [
+            { data: [1, 2, 3], color: "blue" },
+            {
+              data: [2, 3, 4],
+              color: "blue",
+              dots: true,
+              dotRadius: [3, 12, 3],
+              dotFill: (point) => (point.index === 1 ? "red" : undefined),
+            },
+            {
+              data: [3, 4, 5],
+              color: "blue",
+              dots: true,
+              dotRadius: 9,
+              dotShape: "square",
+              dotFill: "white",
+              dotStroke: "blue",
+            },
+            { data: [4, 5, 6], color: "blue", dots: true, dotFill: "none" },
+          ],
+          tooltipTrigger: "hover",
+        },
+      });
+      await findOverlay(wrapper).trigger("mousemove", { clientX: 200 });
+      const hoverDots = wrapper.findAll('[data-testid="hover-dot"]');
+      expect(hoverDots[0].get("circle").attributes("r")).toBe("4");
+      expect(hoverDots[1].get("circle").attributes("r")).toBe("13");
+      // A 10px-radius square is drawn with a half side of 8.9.
+      expect(hoverDots[2].get("path").attributes("d")).toContain("h17.8v17.8");
+      // Hollow (stroked) and unpainted dots keep the series color.
+      expect(hoverDots.map((dot) => dot.attributes("fill"))).toEqual([
+        "blue",
+        "red",
+        "blue",
+        "blue",
+      ]);
+    });
+
     it("renders series and standalone intervals, extends axes, hides with series, and exports in tooltip/CSV", async () => {
       const wrapper = mount(LineChart, {
         props: {
