@@ -84,6 +84,77 @@ describe("ChoroplethMap rendering and scales", () => {
     expect(strokeStyle(california)).toBe("#red3");
   });
 
+  it("hatches flagged rows and stops with a pattern over the scale color", async () => {
+    const wrapper = mount(ChoroplethMap, {
+      props: {
+        ...baseProps,
+        data: [
+          { id: "06", value: "high", hatch: true },
+          { id: "36", value: "none" },
+          { id: "48", value: "none", hatch: false },
+          { id: "12", value: "high" },
+        ],
+        colorScale: [
+          { value: "high", color: "#08519c" },
+          { value: "none", color: "#dddddd", hatch: true },
+        ],
+        hatchLabel: "Limited coverage",
+        hatchStyle: { spacing: 8, width: 2 },
+      },
+    });
+    const patternOf = (id: string) => {
+      const fill = pathFor(wrapper, id).attributes("fill") ?? "";
+      const patternId = /^url\(#(.+)\)$/.exec(fill)?.[1];
+      return patternId ? wrapper.find(`pattern[id="${patternId}"]`) : undefined;
+    };
+    const underlays = () =>
+      wrapper
+        .findAll(".choropleth-hatch-underlay")
+        .map((el) => el.attributes("fill"));
+
+    // A flagged row and a hatched stop, each with lines that show on it.
+    const onDark = patternOf("06")!;
+    const onLight = patternOf("36")!;
+    expect(onDark.attributes("width")).toBe("8");
+    expect(onDark.find("line").attributes("stroke-width")).toBe("2");
+    expect(onDark.find("line").attributes("stroke")).not.toBe(
+      onLight.find("line").attributes("stroke"),
+    );
+    expect(underlays().sort()).toEqual(["#08519c", "#dddddd"]);
+    // `hatch: false` opts a row out of its stop's hatch.
+    expect(pathFor(wrapper, "48").attributes("fill")).toBe("#dddddd");
+    expect(pathFor(wrapper, "12").attributes("fill")).toBe("#08519c");
+
+    expect(pathFor(wrapper, "06").attributes("aria-label")).toBe(
+      "California: high, Limited coverage",
+    );
+    expect(pathFor(wrapper, "36").attributes("aria-label")).toBe(
+      "New York: none",
+    );
+    const legend = wrapper.findAll(".choropleth-legend-item");
+    expect(legend.map((el) => el.text())).toEqual([
+      "high",
+      "none",
+      "Limited coverage",
+    ]);
+    expect(legend.map((el) => el.find("svg").exists())).toEqual([
+      false,
+      true,
+      true,
+    ]);
+
+    // One custom color replaces both contrast picks.
+    await wrapper.setProps({ hatchStyle: { color: "#ff0000" } });
+    expect(wrapper.findAll("pattern")).toHaveLength(1);
+    expect(patternOf("06")!.find("line").attributes("stroke")).toBe("#ff0000");
+    expect(patternOf("36")!.find("line").attributes("stroke")).toBe("#ff0000");
+
+    await wrapper.setProps({ data: [{ id: "06", value: "high" }] });
+    expect(pathFor(wrapper, "06").attributes("fill")).toBe("#08519c");
+    expect(underlays()).toEqual([]);
+    expect(wrapper.findAll("pattern")).toHaveLength(0);
+  });
+
   it("warns on unplaced territory under albersUsa and draws it under albersUsaTerritories", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const wrapper = mount(ChoroplethMap, {

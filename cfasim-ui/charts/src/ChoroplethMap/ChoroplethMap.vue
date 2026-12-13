@@ -8,6 +8,7 @@ import {
   onUnmounted,
   toRaw,
   useSlots,
+  useId,
   onBeforeUpdate,
 } from "vue";
 import {
@@ -48,7 +49,14 @@ import type {
 } from "topojson-specification";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
-import { composeMapExport } from "./exportCompose.js";
+import { composeMapExport, renameHatchPatterns } from "./exportCompose.js";
+import {
+  hatchPath,
+  HATCH_DEFAULTS,
+  HATCH_LUMINANCE_SPLIT,
+  HATCH_ON_DARK,
+  HATCH_ON_LIGHT,
+} from "./hatch.js";
 import {
   useChartPartVisibility,
   type ChartPartVisibility,
@@ -81,6 +89,7 @@ import {
   isTouchDevice,
   ChartZoomControls,
   parseRgb,
+  relativeLuminance,
   resolveColorToRgb,
   pickContrastColor,
   useMapTheme,
@@ -134,6 +143,29 @@ export interface StateData {
    * an off-level row is looked up by its own id.
    */
   geoType?: GeoType;
+  /**
+   * Draw hatch lines over this row's fill, to flag it apart from its value
+   * (limited coverage, a preliminary figure). `false` leaves a row plain
+   * where its scale stop is hatched. Styled by `hatchStyle`, and named in
+   * the legend and the accessible name by `hatchLabel`.
+   */
+  hatch?: boolean;
+}
+
+/** The lines of a hatched fill. Sizes are CSS px and hold at any zoom. */
+export interface HatchStyle {
+  /**
+   * Line color: any CSS color, including `var()` and `light-dark()`.
+   * Default: translucent white over a dark fill, translucent black over a
+   * light one.
+   */
+  color?: string;
+  /** Distance between line centers. Default: 6 */
+  spacing?: number;
+  /** Line width. Default: 1.5 */
+  width?: number;
+  /** Degrees counterclockwise from horizontal. Default: 45 */
+  angle?: number;
 }
 
 export interface ChoroplethColorScale {
@@ -164,6 +196,8 @@ export interface ThresholdStop {
   highlight?: string;
   /** Optional label for the legend (defaults to the min value) */
   label?: string;
+  /** Draw hatch lines over this stop's fill, on the map and in the legend. */
+  hatch?: boolean;
 }
 
 export interface CategoricalStop {
@@ -175,6 +209,8 @@ export interface CategoricalStop {
   stroke?: string;
   /** Optional hover/focus border for this category. Falls back to `theme.highlight`. */
   highlight?: string;
+  /** Draw hatch lines over this category's fill, on the map and in the legend. */
+  hatch?: boolean;
 }
 
 /**
@@ -414,6 +450,14 @@ const props = withDefaults(
     legend?: boolean;
     /** Title displayed next to the legend */
     legendTitle?: string;
+    /** The lines drawn over hatched rows and scale stops; see `HatchStyle`. */
+    hatchStyle?: HatchStyle;
+    /**
+     * What a hatched `data` row means. Adds a hatched swatch with this
+     * label to the legend, and appends it to the accessible name of each
+     * row with `hatch: true`.
+     */
+    hatchLabel?: string;
     /**
      * Enable the activate-to-zoom interaction. Default `false` — the map
      * is fully static (tooltips and click-select still work, and
@@ -610,6 +654,8 @@ const props = withDefaults(
       id: string;
       name: string;
       value?: number | string;
+      /** Whether the feature's `data` row sets `hatch: true`. */
+      hatch: boolean;
     }) => string;
   }>(),
   {
@@ -2615,6 +2661,26 @@ const dataMap = computed(() => {
   return map;
 });
 
+// Rows that set `hatch`, keyed like `dataMap`.
+const hatchByDataId = computed(() => {
+  const map = new Map<string, boolean>();
+  for (const d of props.data ?? []) {
+    if (d.hatch === undefined) continue;
+    map.set(d.id, d.hatch);
+    const fid = nameToIdByGeoType.value
+      .get(levelOfItem(d.geoType ?? props.dataGeoType))
+      ?.get(d.id);
+    if (fid) map.set(fid, d.hatch);
+  }
+  return map;
+});
+
+const hatchLayout = computed(() => ({
+  spacing: props.hatchStyle?.spacing ?? HATCH_DEFAULTS.spacing,
+  width: props.hatchStyle?.width ?? HATCH_DEFAULTS.width,
+  angle: props.hatchStyle?.angle ?? HATCH_DEFAULTS.angle,
+}));
+
 // A valid `colorScale.domain`, or null to derive the extent from the data.
 // An unusable domain (non-finite, reversed, or empty) warns and is ignored.
 const fixedDomain = computed<[number, number] | null>(() => {
@@ -2697,28 +2763,37 @@ type ResolvedStopStyle = {
   color: string;
   stroke?: string;
   highlight?: string;
+  hatch?: boolean;
 };
 
 // Every scale color and optional stop style is routed through the theme
 // probe, so var() / light-dark() paints on both backends and re-resolves on
-// page theme flips. Stop entries are flattened as color/stroke/highlight.
+// page theme flips. Stop entries are flattened as color/stroke/highlight,
+// and the hatch line color rides along as the last entry.
 const scalePaintInputs = computed<string[]>(() => {
+  const hatchColor = props.hatchStyle?.color || "transparent";
   if (isCategorical.value) {
-    return (props.colorScale as CategoricalStop[]).flatMap((s) => [
-      s.color,
-      s.stroke ?? "transparent",
-      s.highlight ?? "transparent",
-    ]);
+    return [
+      ...(props.colorScale as CategoricalStop[]).flatMap((s) => [
+        s.color,
+        s.stroke ?? "transparent",
+        s.highlight ?? "transparent",
+      ]),
+      hatchColor,
+    ];
   }
   const thresholds = thresholdStopsDesc.value;
   if (thresholds) {
-    return thresholds.flatMap((s) => [
-      s.color,
-      s.stroke ?? "transparent",
-      s.highlight ?? "transparent",
-    ]);
+    return [
+      ...thresholds.flatMap((s) => [
+        s.color,
+        s.stroke ?? "transparent",
+        s.highlight ?? "transparent",
+      ]),
+      hatchColor,
+    ];
   }
-  return [minColor.value, maxColor.value];
+  return [minColor.value, maxColor.value, hatchColor];
 });
 
 const resolvedScalePaints = computed(() => {
@@ -2738,7 +2813,29 @@ function resolvedStopStyle(
     highlight: stop.highlight
       ? (resolved[offset + 2] ?? stop.highlight)
       : undefined,
+    hatch: stop.hatch,
   };
+}
+
+// Which stops are hatched, as a value: a flag flipped in place repaints.
+const stopHatchKey = computed(() =>
+  Array.isArray(props.colorScale)
+    ? props.colorScale.map((stop) => (stop.hatch ? "1" : "0")).join("")
+    : "",
+);
+
+const hatchInUse = computed(
+  () => hatchByDataId.value.size > 0 || stopHatchKey.value.includes("1"),
+);
+
+/** Hatch line color over `fill`: `hatchStyle.color`, or one that shows. */
+function hatchColorOver(fill: string): string {
+  const custom = props.hatchStyle?.color;
+  if (custom) return resolvedScalePaints.value.at(-1) ?? custom;
+  const rgb = resolveColorToRgb(fill);
+  return rgb && relativeLuminance(rgb) > HATCH_LUMINANCE_SPLIT
+    ? HATCH_ON_LIGHT
+    : HATCH_ON_DARK;
 }
 
 // Unresolvable endpoint colors fall back to the default scale endpoints.
@@ -2767,10 +2864,21 @@ const categoricalByValue = computed(() => {
  * keyed by their own id and skip the `dataGeoType` remapping entirely.
  */
 function valueFor(featureId: string): number | string | undefined {
-  if (featureLevelById.value.has(featureId))
-    return dataMap.value.get(featureId);
-  const dataId = baseToDataId(featureId);
+  const dataId = dataIdFor(featureId);
   return dataId == null ? undefined : dataMap.value.get(dataId);
+}
+
+function dataIdFor(featureId: string): string | undefined {
+  return featureLevelById.value.has(featureId)
+    ? featureId
+    : baseToDataId(featureId);
+}
+
+/** The `hatch` flag of a feature's data row, if the row sets one. */
+function rowHatchFor(featureId: string): boolean | undefined {
+  if (hatchByDataId.value.size === 0) return undefined;
+  const dataId = dataIdFor(featureId);
+  return dataId == null ? undefined : hatchByDataId.value.get(dataId);
 }
 
 // Features the projection places nowhere (Albers USA drops the island
@@ -2843,6 +2951,16 @@ function colorFor(id: string): string {
   return interpolateColor(Math.max(0, Math.min(1, t)));
 }
 
+/** Hatch line color for a feature filled with `fill`, or undefined when
+ * neither its row nor its scale stop is hatched. */
+function hatchColorFor(id: string, fill: string): string | undefined {
+  if (!hatchInUse.value) return undefined;
+  const hatched = rowHatchFor(id) ?? stopStyleFor(id)?.hatch ?? false;
+  return hatched ? hatchColorOver(fill) : undefined;
+}
+
+const sceneHatchFor = (id: string) => hatchColorFor(id, colorFor(id));
+
 /** Per-stop feature stroke, or undefined for the theme default. */
 function alternateStrokeFor(id: string): string | undefined {
   return stopStyleFor(id)?.stroke;
@@ -2876,8 +2994,12 @@ function titleText(
   name: string,
   value: number | string | undefined,
 ): string {
-  if (props.featureLabel) return props.featureLabel({ id, name, value });
-  return value == null ? name : `${name}: ${formatTooltipValue(value)}`;
+  const hatch = rowHatchFor(id) === true;
+  if (props.featureLabel) {
+    return props.featureLabel({ id, name, value, hatch });
+  }
+  const label = value == null ? name : `${name}: ${formatTooltipValue(value)}`;
+  return hatch && props.hatchLabel ? `${label}, ${props.hatchLabel}` : label;
 }
 
 // ─── Tooltip (fully synchronous; positioning uses cached size) ───────────
@@ -3112,6 +3234,7 @@ function currentCanvasView(): CanvasView {
 function canvasDrawState(): CanvasDrawState {
   const t = resolvedTheme.value;
   return {
+    hatch: hatchLayout.value,
     strokeColor: t.stroke,
     strokeWidth: effectiveStrokeWidth.value,
     bordersColor: t.borders,
@@ -3466,6 +3589,7 @@ function applyStrokeScale() {
   if (isCanvas.value) return; // stroke widths are computed at draw time
   const d = strokeDivisor();
   const eff = effectiveStrokeWidth.value;
+  syncHatchPatterns();
   baseGroupRef.value?.setAttribute("stroke-width", String(eff / d));
   bordersPathEl?.setAttribute(
     "stroke-width",
@@ -4053,6 +4177,112 @@ function makePath(d: string | null): SVGPathElement {
   return p;
 }
 
+// ─── Hatched fills (SVG backend) ─────────────────────────────────────────
+// A hatched feature's path is filled with a line pattern, one per line
+// color, and its scale color is painted by an underlay path beneath it. The
+// feature path keeps its stroke, hover raise and pointer events as is.
+const hatchDefsRef = ref<SVGDefsElement | null>(null);
+const hatchIdBase = `choropleth-hatch-${useId()}`;
+const hatchPatterns = new Map<string, SVGPatternElement>();
+const hatchUnderlays = new Map<string, SVGPathElement>();
+let hatchPatternCount = 0;
+
+function hatchPatternFor(color: string): SVGPatternElement {
+  let pattern = hatchPatterns.get(color);
+  if (!pattern) {
+    pattern = document.createElementNS(SVG_NS, "pattern");
+    pattern.setAttribute("id", `${hatchIdBase}-${hatchPatternCount++}`);
+    pattern.setAttribute("patternUnits", "userSpaceOnUse");
+    const line = document.createElementNS(SVG_NS, "line");
+    line.setAttribute("stroke", color);
+    pattern.appendChild(line);
+    hatchPatterns.set(color, pattern);
+    syncHatchPattern(pattern);
+  }
+  if (!pattern.isConnected) hatchDefsRef.value?.appendChild(pattern);
+  return pattern;
+}
+
+// One tile holds one horizontal line; the transform turns it to the hatch
+// angle and undoes the map's scale, so the lines keep their CSS px size.
+function syncHatchPattern(pattern: SVGPatternElement) {
+  const { spacing, width, angle } = hatchLayout.value;
+  pattern.setAttribute("width", String(spacing));
+  pattern.setAttribute("height", String(spacing));
+  pattern.setAttribute(
+    "patternTransform",
+    `scale(${1 / strokeDivisor()}) rotate(${-angle})`,
+  );
+  const line = pattern.firstElementChild!;
+  line.setAttribute("x1", "0");
+  line.setAttribute("x2", String(spacing));
+  line.setAttribute("y1", String(spacing / 2));
+  line.setAttribute("y2", String(spacing / 2));
+  line.setAttribute("stroke-width", String(width));
+}
+
+function syncHatchPatterns() {
+  for (const pattern of hatchPatterns.values()) syncHatchPattern(pattern);
+}
+
+function dropUnusedHatchPatterns() {
+  if (hatchPatterns.size === 0) return;
+  const used = new Set<string>();
+  for (const p of pathsByFeatureId.values()) {
+    used.add(p.getAttribute("fill") ?? "");
+  }
+  for (const [color, pattern] of hatchPatterns) {
+    if (used.has(`url(#${pattern.id})`)) continue;
+    pattern.remove();
+    hatchPatterns.delete(color);
+  }
+}
+
+// Where a new underlay goes: under its feature path, or, while that path
+// is raised for a highlight, where the path comes back down to.
+function hatchUnderlayAnchor(p: SVGPathElement): SVGPathElement {
+  if (p !== hoveredEl && !focusedPathStyles.has(p)) return p;
+  const dcPathEl =
+    dcFeatureId.value != null
+      ? (pathsByFeatureId.get(dcFeatureId.value) ?? null)
+      : null;
+  return (
+    (dcPathEl !== p ? dcPathEl : null) ??
+    countyBordersPathEl ??
+    hsaBordersPathEl ??
+    bordersPathEl ??
+    outlinePathEl ??
+    p
+  );
+}
+
+/** Paint a feature path's fill: its scale color, hatched or plain. */
+function paintFill(id: string, p: SVGPathElement) {
+  const fill = colorFor(id);
+  const hatch = hatchColorFor(id, fill);
+  let underlay = hatchUnderlays.get(id);
+  if (!hatch) {
+    p.setAttribute("fill", fill);
+    if (underlay) {
+      underlay.remove();
+      hatchUnderlays.delete(id);
+    }
+    return;
+  }
+  p.setAttribute("fill", `url(#${hatchPatternFor(hatch).id})`);
+  if (!underlay) {
+    underlay = makePath(p.getAttribute("d"));
+    underlay.setAttribute("class", "choropleth-hatch-underlay");
+    underlay.setAttribute("stroke", "none");
+    underlay.setAttribute("pointer-events", "none");
+    underlay.setAttribute("aria-hidden", "true");
+    const anchor = hatchUnderlayAnchor(p);
+    anchor.parentNode?.insertBefore(underlay, anchor);
+    hatchUnderlays.set(id, underlay);
+  }
+  underlay.setAttribute("fill", fill);
+}
+
 // ─── City markers overlay ────────────────────────────────────────────────
 const CITY_LABEL_PX = 11;
 const CITY_DOT_PX = 2.4;
@@ -4516,6 +4746,7 @@ function writeDcPath(id: string, s: number): boolean {
   const p = pathsByFeatureId.get(id);
   if (!p) return false;
   p.setAttribute("d", d);
+  hatchUnderlays.get(id)?.setAttribute("d", d);
   return true;
 }
 
@@ -4552,6 +4783,7 @@ function rebuildPaths() {
   keyboardOrder = [];
   keyboardHoverId = null;
   pathsByFeatureId.clear();
+  hatchUnderlays.clear();
   tooltipDataById.clear();
   bordersPathEl = null;
   countyBordersPathEl = null;
@@ -4602,6 +4834,7 @@ function rebuildPaths() {
       dcFeatureId.value,
       alternateStrokeFor,
       highlightFor,
+      sceneHatchFor,
     );
     syncCountyBordersPath();
     syncHsaBordersPath();
@@ -4635,7 +4868,6 @@ function rebuildPaths() {
     const p = makePath(path(feat));
     p.setAttribute("class", "state-path");
     p.setAttribute("data-feat-id", id);
-    p.setAttribute("fill", colorFor(id));
     p.setAttribute("stroke", strokeFor(id));
     // Every feature is named for assistive tech regardless of tooltip
     // config — aria-label never triggers the browser's native tooltip, so
@@ -4650,6 +4882,7 @@ function rebuildPaths() {
       p.appendChild(title);
     }
     frag.appendChild(p);
+    paintFill(id, p);
     pathsByFeatureId.set(id, p);
     tooltipDataById.set(id, {
       id,
@@ -4658,6 +4891,7 @@ function rebuildPaths() {
       feature: feat as ChoroplethFeature,
     });
   }
+  dropUnusedHatchPatterns();
 
   // State-borders overlay (counties / hsas mode).
   const borders = stateBordersPath.value;
@@ -4803,6 +5037,11 @@ const fillDeps = () =>
     props.dataGeoType,
     resolvedScalePaints.value,
     resolvedTheme.value.fill,
+    hatchByDataId.value,
+    stopHatchKey.value,
+    props.hatchStyle?.color,
+    // The accessible names carry the label.
+    props.hatchLabel,
   ] as const;
 const strokeDeps = () =>
   [
@@ -4845,7 +5084,7 @@ function updateFills() {
   if (isCanvas.value) {
     if (scene) {
       for (const item of scene.items) item.fill = colorFor(item.id);
-      syncFeatureStyles(scene, alternateStrokeFor, highlightFor);
+      syncFeatureStyles(scene, alternateStrokeFor, highlightFor, sceneHatchFor);
     }
     for (const [id, entry] of tooltipDataById) entry.value = valueFor(id);
     markBaseDirty();
@@ -4855,7 +5094,7 @@ function updateFills() {
   for (const [id, p] of pathsByFeatureId) {
     const value = valueFor(id);
     const entry = tooltipDataById.get(id);
-    p.setAttribute("fill", colorFor(id));
+    paintFill(id, p);
     if (p !== hoveredEl && !focusedPathStyles.has(p)) {
       p.setAttribute("stroke", strokeFor(id));
     }
@@ -4871,6 +5110,7 @@ function updateFills() {
       if (title) title.textContent = label;
     }
   }
+  dropUnusedHatchPatterns();
   refreshHighlights();
 }
 
@@ -4879,7 +5119,7 @@ function updateStrokes() {
     // Stroke params are read at render time; the base strokes change, so the
     // cache is stale.
     if (scene) {
-      syncFeatureStyles(scene, alternateStrokeFor, highlightFor);
+      syncFeatureStyles(scene, alternateStrokeFor, highlightFor, sceneHatchFor);
     }
     markBaseDirty();
     requestRedraw();
@@ -4968,22 +5208,72 @@ const continuousTicks = computed(() => {
   return ticks;
 });
 
+interface LegendItem {
+  key: string;
+  color: string;
+  label: string;
+  /** Hatch line color, for a hatched swatch. */
+  hatch?: string;
+}
+
+// Hatch line color over a legend swatch, picked against the stop's resolved
+// color: a raw `var()` or `light-dark()` has no luminance to read.
+const swatchHatch = (hatched: boolean | undefined, resolvedColor: string) =>
+  hatched ? hatchColorOver(resolvedColor) : undefined;
+
 const discreteLegendItems = computed(() => {
-  const items: { key: string; color: string; label: string }[] = [];
+  const items: LegendItem[] = [];
   if (isCategorical.value) {
     for (const stop of props.colorScale as CategoricalStop[]) {
-      items.push({ key: stop.value, color: stop.color, label: stop.value });
+      const resolved = categoricalByValue.value?.get(stop.value);
+      items.push({
+        key: stop.value,
+        color: stop.color,
+        label: stop.value,
+        hatch: swatchHatch(stop.hatch, resolved?.color ?? stop.color),
+      });
     }
   } else if (isThreshold.value) {
+    const descending = thresholdStopsDesc.value ?? [];
     for (const stop of sortedThresholdStops.value) {
+      const resolved = resolvedStopStyle(stop, descending.indexOf(stop));
       items.push({
         key: String(stop.min),
         color: stop.color,
         label: stop.label ?? String(stop.min),
+        hatch: swatchHatch(stop.hatch, resolved.color),
       });
     }
   }
   return items;
+});
+
+// The legend entry for hatched `data` rows, on the base fill.
+const hatchLegendItem = computed<LegendItem | null>(() => {
+  if (!props.hatchLabel) return null;
+  const fill = resolvedTheme.value.fill;
+  return {
+    key: "hatch",
+    color: fill,
+    label: props.hatchLabel,
+    hatch: hatchColorOver(fill),
+  };
+});
+
+// Hatch lines across a legend swatch, drawn tighter than on the map so a
+// swatch this small still shows a few of them.
+const LEGEND_SWATCH_SIZE = 12;
+const legendHatch = computed(() => {
+  const { spacing, width, angle } = hatchLayout.value;
+  const edge = LEGEND_SWATCH_SIZE;
+  return {
+    d: hatchPath(
+      { x0: 0, y0: 0, x1: edge, y1: edge },
+      Math.min(spacing, 4),
+      angle,
+    ),
+    width: Math.min(width, 1.5),
+  };
 });
 
 // `showTitle` and `showLegend` can keep either off the chart on the page.
@@ -5025,6 +5315,7 @@ function composeExport(clone: SVGSVGElement, live: SVGSVGElement) {
     stops.push(interpolateColor(step / 10));
   const part = (selector: string) =>
     containerRef.value?.querySelector<HTMLElement>(selector) ?? null;
+  renameHatchPatterns(clone);
   composeMapExport(clone, live, {
     overlay: cityOverlayRef.value,
     header: part(".choropleth-header"),
@@ -5140,6 +5431,17 @@ watch(strokeDeps, (deps) => {
   paintedStrokeDeps = deps;
   updateStrokes();
 });
+
+// Hatch line layout → restyle the patterns, or repaint the canvas. Watched
+// by value: an inline `hatch-style` literal is a new object on every render.
+watch(
+  () => Object.values(hatchLayout.value).join(),
+  () => {
+    syncHatchPatterns();
+    markBaseDirty();
+    requestRedraw();
+  },
+);
 
 // Highlight color → restyle only the hovered / focused paths.
 watch(highlightDeps, (deps) => {
@@ -5327,20 +5629,10 @@ watch(
           <span v-if="legendTitle" class="choropleth-legend-title">
             {{ legendTitle }}
           </span>
-          <template v-if="isCategorical || isThreshold">
-            <span
-              v-for="item in discreteLegendItems"
-              :key="item.key"
-              class="choropleth-legend-item"
-            >
-              <span
-                class="choropleth-legend-swatch"
-                :style="{ background: item.color }"
-              />
-              {{ item.label }}
-            </span>
-          </template>
-          <div v-else class="choropleth-legend-continuous">
+          <div
+            v-if="!isCategorical && !isThreshold"
+            class="choropleth-legend-continuous"
+          >
             <div
               class="choropleth-legend-gradient"
               :style="{ background: gradientCss }"
@@ -5355,6 +5647,31 @@ watch(
               </span>
             </div>
           </div>
+          <span
+            v-for="item in hatchLegendItem
+              ? [...discreteLegendItems, hatchLegendItem]
+              : discreteLegendItems"
+            :key="item.key"
+            class="choropleth-legend-item"
+          >
+            <span
+              class="choropleth-legend-swatch"
+              :style="{ background: item.color }"
+            >
+              <svg
+                v-if="item.hatch"
+                :viewBox="`0 0 ${LEGEND_SWATCH_SIZE} ${LEGEND_SWATCH_SIZE}`"
+                aria-hidden="true"
+              >
+                <path
+                  :d="legendHatch.d"
+                  :stroke="item.hatch"
+                  :stroke-width="legendHatch.width"
+                />
+              </svg>
+            </span>
+            {{ item.label }}
+          </span>
         </div>
       </div>
       <div v-if="showZoomHint" class="choropleth-zoom-hint">
@@ -5396,6 +5713,7 @@ watch(
           :fill="resolvedTheme.background"
           pointer-events="none"
         />
+        <defs ref="hatchDefsRef" />
         <g ref="mapGroupRef">
           <g ref="baseGroupRef" />
           <g ref="overlayGroupRef" />
@@ -5734,6 +6052,13 @@ watch(
   height: 12px;
   border-radius: 3px;
   display: inline-block;
+  overflow: hidden;
+}
+
+.choropleth-legend-swatch > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .choropleth-legend-continuous {

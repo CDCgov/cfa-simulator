@@ -115,7 +115,12 @@ export {
   type ColorScaleLegendLayout,
 } from "./colorScaleLegend.js";
 export { default as ChartColorScaleLegend } from "./ChartColorScaleLegend.vue";
-export { parseRgb, resolveColorToRgb, pickContrastColor } from "./contrast.js";
+export {
+  parseRgb,
+  relativeLuminance,
+  resolveColorToRgb,
+  pickContrastColor,
+} from "./contrast.js";
 export {
   useMapTheme,
   mapThemeDefaults,

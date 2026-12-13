@@ -171,6 +171,26 @@ const gridData = computed(() =>
   })),
 );
 
+// Hatched fills demo: an activity level per state, three of them flagged.
+const hatchRenderer = ref("svg");
+const hatchScale = [
+  { value: "Low", color: "#c6dbef" },
+  { value: "Moderate", color: "#6baed6" },
+  { value: "High", color: "#08519c" },
+  { value: "Not reported", color: "#bdbdbd", hatch: true },
+];
+const hatchData = [
+  { id: "California", value: "Moderate" },
+  { id: "Texas", value: "High", hatch: true },
+  { id: "Florida", value: "High" },
+  { id: "New York", value: "Low", hatch: true },
+  { id: "Illinois", value: "Moderate", hatch: true },
+  { id: "Georgia", value: "Low" },
+  { id: "Ohio", value: "Moderate" },
+  { id: "Colorado", value: "Not reported" },
+  { id: "Washington", value: "Not reported" },
+];
+
 const focusedCounty = ref(null);
 const parentFocus = computed(() => {
   const fips = focusedCounty.value;
@@ -523,6 +543,71 @@ Stops take the same optional `stroke` and `highlight` overrides.
   ]"
   title="Risk Category"
   :legend-title="'Risk'"
+  :height="400"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+### Hatched fills (`hatch`)
+
+Hatch lines mark a feature apart from its color, in a way that does not
+depend on telling colors apart. Set `hatch: true` on a `data` row to flag it
+over whatever its value paints (limited coverage, a preliminary figure), or
+on a threshold or categorical stop to hatch every feature in that stop.
+
+A hatched stop shows hatched in the legend. For hatched rows, `hatch-label`
+says what the flag means: it adds a hatched swatch to the legend and is
+appended to each flagged feature's accessible name.
+
+`hatch-style` sets the line `color`, `spacing`, `width` and `angle` (see
+[`HatchStyle`](#hatchstyle)). With no `color`, the lines are translucent
+white over a dark fill and translucent black over a light one. Sizes are
+CSS px and hold at any zoom.
+
+<ComponentDemo lazy :ready="geoReady">
+  <div style="margin-bottom: 0.75rem;">
+    <label>
+      Renderer:
+      <select v-model="hatchRenderer" data-testid="hatch-renderer">
+        <option value="svg">svg</option>
+        <option value="canvas">canvas</option>
+      </select>
+    </label>
+  </div>
+  <ChoroplethMap
+    data-testid="hatch-map"
+    :topology="statesTopo"
+    :data="hatchData"
+    :color-scale="hatchScale"
+    :renderer="hatchRenderer"
+    hatch-label="Limited coverage"
+    title="Activity level"
+    zoom
+    :height="400"
+  />
+
+<template #code>
+
+```vue
+<ChoroplethMap
+  :topology="statesTopo"
+  :data="[
+    { id: 'Texas', value: 'High', hatch: true },
+    { id: 'Florida', value: 'High' },
+    { id: 'Colorado', value: 'Not reported' },
+    // ...
+  ]"
+  :color-scale="[
+    { value: 'Low', color: '#c6dbef' },
+    { value: 'Moderate', color: '#6baed6' },
+    { value: 'High', color: '#08519c' },
+    { value: 'Not reported', color: '#bdbdbd', hatch: true },
+  ]"
+  hatch-label="Limited coverage"
+  title="Activity level"
+  zoom
   :height="400"
 />
 ```
@@ -1645,8 +1730,13 @@ In SVG mode every feature path has `role="img"` and an `aria-label` of
 sync with the data, plus a native `<title>` when no interactive tooltip is
 configured. Canvas mode exposes no per-feature DOM.
 
+A row with `hatch: true` has `hatch-label` appended to its name
+(`"Texas: High, Limited coverage"`), so the flag is not carried by the
+pattern alone.
+
 `feature-label` builds that name instead, for a value that does not read
-well on its own, such as a category id:
+well on its own, such as a category id. It also receives `hatch`, whether
+the row is flagged:
 
 ```vue
 <ChoroplethMap
@@ -1696,6 +1786,27 @@ interface StateData {
    * state is re-tiled at this level — see "Mixing levels on one map".
    */
   geoType?: GeoType;
+  /** Draw hatch lines over this row's fill. `false` leaves the row plain
+   * where its scale stop is hatched. See "Hatched fills". */
+  hatch?: boolean;
+}
+```
+
+### HatchStyle
+
+The lines of a [hatched fill](#hatched-fills-hatch), passed as `hatch-style`.
+
+```ts
+interface HatchStyle {
+  /** Line color (any CSS color). Default: translucent white over a dark
+   * fill, translucent black over a light one. */
+  color?: string;
+  /** Distance between line centers in CSS px. Default: 6 */
+  spacing?: number;
+  /** Line width in CSS px. Default: 1.5 */
+  width?: number;
+  /** Degrees counterclockwise from horizontal. Default: 45 */
+  angle?: number;
 }
 ```
 
@@ -1730,6 +1841,8 @@ interface ThresholdStop {
   highlight?: string;
   /** Optional label for the legend (defaults to the min value) */
   label?: string;
+  /** Draw hatch lines over this stop's fill, on the map and in the legend. */
+  hatch?: boolean;
 }
 ```
 
@@ -1747,6 +1860,8 @@ interface CategoricalStop {
   stroke?: string;
   /** Optional hover/focus border; falls back to theme.highlight. */
   highlight?: string;
+  /** Draw hatch lines over this category's fill, on the map and in the legend. */
+  hatch?: boolean;
 }
 ```
 

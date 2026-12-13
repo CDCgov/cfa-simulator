@@ -45,6 +45,48 @@ test("canvas renderer paints and hit-tests the custom geography", async ({
   expect(painted).toBeGreaterThan(0);
 });
 
+test("canvas renderer draws hatch lines inside flagged features only", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/choropleth-map#hatched-fills-hatch");
+  const map = await mapAt(page, "hatch-map");
+  // Texas is flagged and Florida is not; both are in the darkest stop.
+  const centerOf = async (featId: string) => {
+    const box = (await map
+      .locator(`path[data-feat-id="${featId}"]`)
+      .boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const texas = await centerOf("48");
+  const florida = await centerOf("12");
+  await page.locator('[data-testid="hatch-renderer"]').selectOption("canvas");
+  const canvas = map.locator("canvas.choropleth-canvas");
+  await expect(canvas).toBeVisible();
+
+  const colorsAround = (point: { x: number; y: number }) =>
+    canvas.evaluate((element, { x, y }) => {
+      const target = element as HTMLCanvasElement;
+      const rect = target.getBoundingClientRect();
+      const scale = target.width / rect.width;
+      const size = Math.round(12 * scale);
+      const { data } = target
+        .getContext("2d")!
+        .getImageData(
+          Math.round((x - rect.left) * scale - size / 2),
+          Math.round((y - rect.top) * scale - size / 2),
+          size,
+          size,
+        );
+      const colors = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) {
+        colors.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+      }
+      return colors.size;
+    }, point);
+  await expect.poll(() => colorsAround(texas)).toBeGreaterThan(1);
+  expect(await colorsAround(florida)).toBe(1);
+});
+
 test("features are one keyboard stop with tooltips, and Escape dismisses", async ({
   page,
 }) => {

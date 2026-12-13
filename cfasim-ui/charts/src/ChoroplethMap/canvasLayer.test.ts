@@ -46,6 +46,9 @@ function fakeCtx(overrides: Record<string, unknown> = {}): RecordingCtx {
       ops.push(`stroke:${path.d}:${state.strokeStyle}@${state.lineWidth}`);
     }),
     setLineDash: vi.fn(),
+    save: vi.fn(() => ops.push("save")),
+    restore: vi.fn(() => ops.push("restore")),
+    clip: vi.fn((path: FakePath2D) => ops.push(`clip:${path.d}`)),
     getImageData: vi.fn(),
     isPointInPath: vi.fn(() => true),
     ops,
@@ -68,6 +71,7 @@ function makeScene(): CanvasScene {
     raisedStroke: null,
     raisedStrokeColor: undefined,
     raisedId: null,
+    hatchClips: new Map(),
     borders: new FakePath2D("Mborders") as unknown as Path2D,
     countyBorders: null,
     hsaBorders: null,
@@ -76,6 +80,7 @@ function makeScene(): CanvasScene {
 }
 
 const baseState = () => ({
+  hatch: { spacing: 6, width: 1.5, angle: 45 },
   strokeColor: "#fff",
   strokeWidth: 0.5,
   bordersColor: "#fff",
@@ -194,6 +199,58 @@ describe("canvasLayer", () => {
         (op) => op.startsWith("fillRect") || op.startsWith("stroke"),
       ),
     ).toBe(false);
+  });
+
+  it("hatches flagged features over the fills, under the strokes, and on hover", () => {
+    const ctx = fakeCtx();
+    const scene = buildScene(
+      [{ id: "a" }, { id: "b" }, { id: "c" }],
+      ((feat: { id: string }) => `M${feat.id}`) as never,
+      (id) => `fill-${id}`,
+      null,
+      "c",
+      undefined,
+      undefined,
+      (id) => (id === "b" ? undefined : "#hatch"),
+    );
+    // The raised feature keeps a path of its own, out of the shared clip.
+    expect((scene.hatchClips.get("#hatch") as unknown as FakePath2D).d).toBe(
+      "Ma",
+    );
+
+    drawScene(
+      ctx,
+      scene,
+      {
+        dpr: 1,
+        meetScale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        zoom: { k: 2, x: 0, y: 0 },
+      },
+      { ...baseState(), hoveredId: "a" },
+    );
+    const order = ctx.ops.filter((op) => !op.startsWith("transform"));
+    const hatchLines = order.filter(
+      (op) => op.startsWith("stroke:M") && op.includes(":#hatch@"),
+    );
+    // Shared clip, raised feature, hover: the same lines each time, 1.5 CSS
+    // px wide at 2x zoom.
+    expect(hatchLines).toHaveLength(3);
+    expect(new Set(hatchLines).size).toBe(1);
+    expect(hatchLines[0].endsWith("@0.75")).toBe(true);
+    expect(order.filter((op) => op.startsWith("clip:"))).toEqual([
+      "clip:Ma",
+      "clip:Mc",
+      "clip:Ma",
+    ]);
+    const at = (op: string) => order.indexOf(op);
+    expect(at("clip:Ma")).toBeGreaterThan(at("fill:Mc:fill-c"));
+    expect(at("clip:Mc")).toBeLessThan(at("stroke:MaMb:#fff@0.25"));
+    // The hover refills its feature, then hatches it again.
+    expect(order.lastIndexOf("clip:Ma")).toBeGreaterThan(
+      order.lastIndexOf("fill:Ma:fill-a"),
+    );
   });
 
   it("picking encodes feature indices and decodes hits, misses, and edge fallback", () => {

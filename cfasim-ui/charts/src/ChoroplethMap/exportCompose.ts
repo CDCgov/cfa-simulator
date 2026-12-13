@@ -162,13 +162,23 @@ function drawHeader(
     ".choropleth-legend-swatch",
   )) {
     const style = window.getComputedStyle(swatch);
+    const box = place(swatch.getBoundingClientRect(), origin);
     group.appendChild(
       svgEl("rect", {
-        ...place(swatch.getBoundingClientRect(), origin),
+        ...box,
         rx: parseFloat(style.borderTopLeftRadius) || 0,
         fill: style.backgroundColor,
       }),
     );
+    // A hatched swatch draws its lines in an svg of its own.
+    const hatch = swatch.querySelector("svg");
+    if (hatch) {
+      const lines = hatch.cloneNode(true) as SVGSVGElement;
+      for (const [key, value] of Object.entries(box)) {
+        lines.setAttribute(key, String(value));
+      }
+      group.appendChild(lines);
+    }
   }
 
   const bar = header.querySelector<HTMLElement>(".choropleth-legend-gradient");
@@ -197,6 +207,25 @@ function drawHeader(
 
   drawText(group, header, origin);
   return group;
+}
+
+/**
+ * Rename the hatch patterns in `clone` and repoint the fills that use them,
+ * so two exported maps pasted into one page keep their own.
+ */
+export function renameHatchPatterns(clone: SVGSVGElement) {
+  const patterns = Array.from(clone.querySelectorAll("pattern"));
+  if (patterns.length === 0) return;
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const renamed = new Map<string, string>();
+  for (const pattern of patterns) {
+    renamed.set(`url(#${pattern.id})`, `url(#${pattern.id}-${suffix})`);
+    pattern.id = `${pattern.id}-${suffix}`;
+  }
+  for (const path of clone.querySelectorAll("path[fill]")) {
+    const fill = renamed.get(path.getAttribute("fill") ?? "");
+    if (fill) path.setAttribute("fill", fill);
+  }
 }
 
 /**

@@ -102,7 +102,7 @@ const SCENARIOS = [
     name: "charts: ChoroplethMap only",
     pkg: "@cfasim-ui/charts",
     imports: ["ChoroplethMap"],
-    limit: 61 * KB,
+    limit: 66 * KB,
     lazyChunks: 0,
   },
   {
@@ -117,7 +117,7 @@ const SCENARIOS = [
     name: "charts: everything",
     pkg: "@cfasim-ui/charts",
     imports: "*",
-    limit: 116 * KB,
+    limit: 122 * KB,
     lazyChunks: 0,
   },
 ];

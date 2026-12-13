@@ -4,6 +4,8 @@
 // can be unit-tested against a recording fake context. The component owns
 // all state; these functions just paint and answer point queries.
 
+import { hatchPath } from "./hatch.js";
+
 /** Matches ChoroplethMap's FocusStyle without importing from the SFC. */
 export type CanvasDashStyle = "solid" | "dashed" | "dotted";
 
@@ -15,6 +17,8 @@ export interface SceneItem {
   stroke?: string;
   /** Per-feature hover/focus stroke; undefined uses the theme highlight. */
   highlight?: string;
+  /** Hatch line color; undefined leaves the fill plain. */
+  hatch?: string;
 }
 
 export interface CanvasScene {
@@ -38,6 +42,8 @@ export interface CanvasScene {
   raisedStrokeColor: string | undefined;
   /** Feature id excluded from the concatenated paths for runtime scaling. */
   raisedId: string | null;
+  /** Hatched feature paths grouped by line color, without the raised one. */
+  hatchClips: Map<string, Path2D>;
   /** State-borders mesh (counties / hsas mode). */
   borders: Path2D | null;
   /**
@@ -82,7 +88,17 @@ export interface CanvasHighlightItem {
   style?: CanvasDashStyle;
 }
 
+/** Hatch line layout in CSS px, constant at any zoom. */
+export interface CanvasHatchStyle {
+  spacing: number;
+  width: number;
+  /** Degrees counterclockwise from horizontal. */
+  angle: number;
+}
+
 export interface CanvasBaseState {
+  /** Line layout for hatched features. */
+  hatch: CanvasHatchStyle;
   strokeColor: string;
   /** Base feature stroke width in CSS px (effectiveStrokeWidth). */
   strokeWidth: number;
@@ -159,6 +175,7 @@ export function buildScene(
   raisedId?: string | null,
   alternateStrokeFor?: (id: string) => string | undefined,
   highlightFor?: (id: string) => string | undefined,
+  hatchFor?: (id: string) => string | undefined,
 ): CanvasScene {
   const items: SceneItem[] = [];
   const indexById = new Map<string, number>();
@@ -178,30 +195,43 @@ export function buildScene(
     raisedStroke: null,
     raisedStrokeColor: undefined,
     raisedId: raisedId ?? null,
+    hatchClips: new Map(),
     borders: bordersD ? new Path2D(bordersD) : null,
     countyBorders: null,
     hsaBorders: null,
     exterior: null,
   };
-  syncFeatureStyles(scene, alternateStrokeFor, highlightFor);
+  syncFeatureStyles(scene, alternateStrokeFor, highlightFor, hatchFor);
   return scene;
 }
 
-/** Rebuild batched strokes and per-feature highlights after scale changes. */
+/** Rebuild batched strokes, hatch clips and per-feature highlights after
+ * scale changes. */
 export function syncFeatureStyles(
   scene: CanvasScene,
   alternateStrokeFor?: (id: string) => string | undefined,
   highlightFor?: (id: string) => string | undefined,
+  hatchFor?: (id: string) => string | undefined,
 ): void {
   const base = new Path2D();
   let baseCount = 0;
   const alternates = new Map<string, Path2D>();
+  const hatchClips = new Map<string, Path2D>();
   scene.raisedStroke = null;
   scene.raisedStrokeColor = undefined;
   for (const item of scene.items) {
     const alternate = alternateStrokeFor?.(item.id);
     item.stroke = alternate;
     item.highlight = highlightFor?.(item.id);
+    item.hatch = hatchFor?.(item.id);
+    if (item.hatch && item.id !== scene.raisedId) {
+      let clip = hatchClips.get(item.hatch);
+      if (!clip) {
+        clip = new Path2D();
+        hatchClips.set(item.hatch, clip);
+      }
+      if (typeof clip.addPath === "function") clip.addPath(item.path);
+    }
     if (item.id === scene.raisedId) {
       scene.raisedStroke = item.path;
       scene.raisedStrokeColor = alternate;
@@ -221,12 +251,50 @@ export function syncFeatureStyles(
   }
   scene.featureStrokes = baseCount ? base : null;
   scene.alternateFeatureStrokes = alternates;
+  scene.hatchClips = hatchClips;
+}
+
+/**
+ * Hatch lines over everything inside `clip`. The lines cover the canvas on
+ * a lattice anchored at the map origin, so separate calls (the base pass,
+ * a hover redraw) lay them in the same place.
+ */
+function strokeHatch(
+  ctx: CanvasRenderingContext2D,
+  view: CanvasView,
+  style: CanvasHatchStyle,
+  clip: Path2D,
+  color: string,
+): void {
+  const lw = lwFor(view);
+  const scale = view.dpr * view.meetScale * view.zoom.k || 1;
+  const left = view.dpr * (view.offsetX + view.meetScale * view.zoom.x);
+  const top = view.dpr * (view.offsetY + view.meetScale * view.zoom.y);
+  const lines = hatchPath(
+    {
+      x0: -left / scale,
+      y0: -top / scale,
+      x1: (ctx.canvas.width - left) / scale,
+      y1: (ctx.canvas.height - top) / scale,
+    },
+    lw(style.spacing),
+    style.angle,
+  );
+  if (!lines || !(style.width > 0)) return;
+  ctx.save();
+  ctx.clip(clip);
+  ctx.setLineDash([]);
+  ctx.lineCap = "butt";
+  ctx.lineWidth = lw(style.width);
+  ctx.strokeStyle = color;
+  ctx.stroke(new Path2D(lines));
+  ctx.restore();
 }
 
 function highlightOne(
   ctx: CanvasRenderingContext2D,
   scene: CanvasScene,
-  lw: (css: number) => number,
+  view: CanvasView,
   state: CanvasBaseState,
   id: string,
   item?: CanvasHighlightItem,
@@ -234,10 +302,12 @@ function highlightOne(
   const idx = scene.indexById.get(id);
   if (idx == null) return;
   const it = scene.items[idx];
+  const lw = lwFor(view);
   // Re-filling first covers neighbors' strokes — the canvas equivalent of
   // the SVG renderer's appendChild raise.
   ctx.fillStyle = it.fill;
   ctx.fill(it.path);
+  if (it.hatch) strokeHatch(ctx, view, state.hatch, it.path, it.hatch);
   ctx.strokeStyle = item?.stroke ?? it.highlight ?? state.highlightStroke;
   ctx.lineWidth = lw(item?.strokeWidth ?? state.strokeWidth + 1);
   applyLineDash(ctx, lw, item?.style);
@@ -294,6 +364,23 @@ function finishBasePass(
 ): void {
   const lw = lwFor(view);
   ctx.setLineDash([]);
+  // Hatches lie over the fills and under every stroke.
+  for (const [color, clip] of scene.hatchClips) {
+    strokeHatch(ctx, view, state.hatch, clip, color);
+  }
+  const raised =
+    scene.raisedId == null
+      ? undefined
+      : scene.items[scene.indexById.get(scene.raisedId) ?? -1];
+  if (raised && (raised.hatch || scene.hatchClips.size > 0)) {
+    // The raised feature can overlap its neighbors: paint it back over
+    // their hatches, then hatch it on its own swappable path.
+    ctx.fillStyle = raised.fill;
+    ctx.fill(raised.path);
+    if (raised.hatch) {
+      strokeHatch(ctx, view, state.hatch, raised.path, raised.hatch);
+    }
+  }
   // A zero width disables a stroke layer entirely: canvas ignores
   // `lineWidth = 0` (keeping the previous width), so skip explicitly.
   if (state.strokeWidth > 0) {
@@ -350,7 +437,7 @@ function finishBasePass(
   }
 
   for (const [id, item] of state.focused) {
-    highlightOne(ctx, scene, lw, state, id, item);
+    highlightOne(ctx, scene, view, state, id, item);
   }
 
   // Overlays above the focus highlights, matching the SVG z-order.
@@ -375,7 +462,7 @@ export function drawHoverHighlight(
   if (!hoveredId || state.focused.has(hoveredId)) return;
   applyViewTransform(ctx, view);
   ctx.lineJoin = "round";
-  highlightOne(ctx, scene, lwFor(view), state, hoveredId);
+  highlightOne(ctx, scene, view, state, hoveredId);
   ctx.setLineDash([]);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

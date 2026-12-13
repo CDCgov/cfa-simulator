@@ -57,6 +57,7 @@ export {
   type ChoroplethColorScale,
   type ThresholdStop,
   type CategoricalStop,
+  type HatchStyle,
   type FocusItem,
   type FocusValue,
   type FocusStyle,
