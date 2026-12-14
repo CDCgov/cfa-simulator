@@ -65,6 +65,7 @@ export {
   type HsaMapping,
   type MapProjection,
   type MapProjectionName,
+  type PointPayload,
 } from "./ChoroplethMap/ChoroplethMap.vue";
 // The projections ChoroplethMap bundles, re-exported so a `projection`
 // factory needs no d3-geo dependency of its own.
@@ -93,12 +94,18 @@ export {
   type TableSort,
 } from "./DataTable/DataTable.vue";
 export type { CityMarker, PlacedCity } from "./ChoroplethMap/cityLayout.js";
+export type {
+  MapPoint,
+  PointCategory,
+  PointSizeScale,
+  PointStyle,
+} from "./ChoroplethMap/pointLayout.js";
 export {
   mapThemeDefaults,
   type MapTheme,
   type ResolvedMapTheme,
 } from "./_shared/mapTheme.js";
-export type { ChartAnnotation } from "./_shared/annotations.js";
+export type { ChartAnnotation, MapAnnotation } from "./_shared/annotations.js";
 export type { ChartInterval, IntervalStyle } from "./_shared/intervals.js";
 export type { GridStyle, GridLineStyle } from "./_shared/grid.js";
 export type {

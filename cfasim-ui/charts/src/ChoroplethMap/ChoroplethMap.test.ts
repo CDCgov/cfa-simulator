@@ -522,6 +522,113 @@ describe("ChoroplethMap theming, borders, and overlays", () => {
     });
   });
 
+  it("draws points with their styles, names, labels and legend entries, and annotations", async () => {
+    const wrapper = mount(ChoroplethMap, {
+      attachTo: document.body,
+      props: {
+        topology: statesTopo,
+        width: 800,
+        height: 500,
+        points: [
+          { name: "King", coordinates: [-121.8, 47.5], value: 4 },
+          {
+            id: "gaines",
+            name: "Gaines",
+            coordinates: [-102.6, 32.7],
+            value: 400,
+            category: "outbreak",
+            label: true,
+          },
+          { coordinates: [-95.4, 29.8], value: 1, fill: "red" },
+          // Off the Albers USA projection: not drawn.
+          { name: "Elsewhere", coordinates: [10, 50] },
+        ],
+        pointSize: { maxRadius: 40, legend: [100, 1], legendTitle: "Cases" },
+        pointCategories: [
+          {
+            value: "outbreak",
+            label: "Outbreaks",
+            fill: "#c2562c",
+            fillOpacity: 0,
+          },
+        ],
+        pointLabel: "Isolated cases",
+        annotations: [
+          {
+            coordinates: [-102.6, 32.7],
+            text: "West Texas",
+            offset: { x: 40, y: 30 },
+          },
+          { coordinates: [10, 50], text: "Off map", offset: { x: 0, y: 0 } },
+        ],
+      },
+    });
+    await flushOverlayLayout();
+
+    // Largest first, so the small circles draw over it.
+    const circles = wrapper.findAll(".choropleth-point");
+    expect(circles.map((c) => c.attributes("data-point-id"))).toEqual([
+      "gaines",
+      "0",
+      "2",
+    ]);
+    expect(circles.map((c) => c.attributes("r"))).toEqual(["40", "4", "2"]);
+    expect(circles.map((c) => c.attributes("aria-label"))).toEqual([
+      "Gaines: 400, Outbreaks",
+      "King: 4, Isolated cases",
+      "1, Isolated cases",
+    ]);
+    const styleOf = (index: number) =>
+      (circles[index].element as SVGElement).style;
+    expect(styleOf(0).getPropertyValue("--choropleth-point-fill")).toBe(
+      "#c2562c",
+    );
+    expect(styleOf(0).getPropertyValue("--choropleth-point-fill-opacity")).toBe(
+      "0",
+    );
+    expect(styleOf(2).getPropertyValue("--choropleth-point-fill")).toBe("red");
+    expect(
+      wrapper.findAll(".choropleth-point-label").map((label) => label.text()),
+    ).toEqual(["Gaines"]);
+
+    const legend = wrapper.find(".choropleth-legend");
+    expect(legend.findAll(".choropleth-legend-point")).toHaveLength(2);
+    expect(legend.text()).toContain("Outbreaks");
+    expect(legend.text()).toContain("Isolated cases");
+    expect(legend.text()).toContain("Cases");
+    expect(
+      legend.findAll(".choropleth-legend-size").map((c) => c.attributes("r")),
+    ).toEqual(["20", "2"]);
+
+    const notes = wrapper.findAll(".choropleth-annotations text");
+    expect(notes.map((note) => note.text())).toEqual(["West Texas"]);
+    // The circles and notes are for assistive tech too.
+    expect(
+      wrapper.find(".choropleth-city-overlay").attributes("aria-hidden"),
+    ).toBeUndefined();
+
+    // A point's tooltip replaces the native title of the state under it.
+    expect(pathFor(wrapper, "48").find("title").exists()).toBe(false);
+
+    // The size key is optional: the category dots stay. And a prop passed
+    // again with equal values keeps the circles, and so the keyboard focus.
+    await wrapper.setProps({ pointSize: { maxRadius: 40, legend: false } });
+    await flushOverlayLayout();
+    expect(legend.find(".choropleth-legend-size").exists()).toBe(false);
+    expect(legend.findAll(".choropleth-legend-point")).toHaveLength(2);
+    expect(wrapper.find(".choropleth-point").element).toBe(circles[0].element);
+
+    // A projection that places the fourth point draws it.
+    await wrapper.setProps({ projection: "mercator" });
+    await flushOverlayLayout();
+    expect(wrapper.findAll(".choropleth-point")).toHaveLength(4);
+
+    await wrapper.setProps({ points: [], annotations: [] });
+    await flushOverlayLayout();
+    expect(wrapper.find(".choropleth-city-overlay").exists()).toBe(false);
+    expect(wrapper.find(".choropleth-legend").exists()).toBe(false);
+  });
+
   it("enlarges DC by default on state maps and restores true size when zoomed in", async () => {
     const plain = mount(ChoroplethMap, {
       props: { ...baseProps, enlargeDc: false },

@@ -8,6 +8,7 @@ import {
   autoUnmount,
   finishZoomAnimation,
   flushFrame,
+  flushOverlayLayout,
   statesTopo,
   countyFixtureTopo,
   dispatchTouch,
@@ -197,6 +198,111 @@ describe("ChoroplethMap hover and tooltips", () => {
 
     await wrapper.setProps({ keyboard: false });
     expect(pathFor(wrapper, "02").attributes("tabindex")).toBeUndefined();
+  });
+
+  it("gives points the hover, click and a tab stop of their own, ahead of the features under them", async () => {
+    const wrapper = mount(ChoroplethMap, {
+      attachTo: document.body,
+      props: {
+        ...baseProps,
+        points: [
+          {
+            id: "austin",
+            name: "Austin",
+            coordinates: [-97.75, 30.28] as [number, number],
+            value: 5,
+          },
+          {
+            id: "boise",
+            name: "Boise",
+            coordinates: [-116.2, 43.6] as [number, number],
+          },
+        ],
+      },
+    });
+    await flushOverlayLayout();
+    const austin = wrapper.find('[data-point-id="austin"]');
+    const boise = wrapper.find('[data-point-id="boise"]');
+    // happy-dom has no layout: client coordinates are the map's own.
+    const onAustin = {
+      bubbles: true,
+      clientX: Number(austin.attributes("cx")),
+      clientY: Number(austin.attributes("cy")),
+    };
+    const texas = pathFor(wrapper, "48").element;
+    const mouse = (type: string, init: MouseEventInit) =>
+      texas.dispatchEvent(new MouseEvent(type, init));
+
+    // The pointer is over Texas and over the point: the point takes it.
+    mouse("mouseover", onAustin);
+    await flushPromises();
+    expect(wrapper.emitted("pointHover")!.at(-1)![0]).toMatchObject({
+      id: "austin",
+      point: { name: "Austin" },
+    });
+    expect(wrapper.emitted("stateHover")).toBeUndefined();
+    expect(austin.classes()).toContain("is-active");
+    const tip = document.body.querySelector(
+      ".chart-tooltip-content",
+    ) as HTMLElement;
+    expect(tip.style.visibility).toBe("visible");
+    expect(tip.textContent).toContain("Austin: 5");
+
+    mouse("click", onAustin);
+    expect(wrapper.emitted("pointClick")![0][0]).toMatchObject({
+      id: "austin",
+    });
+    expect(wrapper.emitted("stateClick")).toBeUndefined();
+
+    // Off the point, the same move hovers the state under the pointer.
+    mouse("mousemove", { ...onAustin, clientX: onAustin.clientX + 30 });
+    expect(wrapper.emitted("pointHover")!.at(-1)![0]).toBeNull();
+    expect(austin.classes()).not.toContain("is-active");
+    expect(wrapper.emitted("stateHover")!.at(-1)![0]).toMatchObject({
+      id: "48",
+    });
+    mouse("click", { ...onAustin, clientX: onAustin.clientX + 30 });
+    expect(wrapper.emitted("stateClick")).toHaveLength(1);
+
+    // One tab stop for the points: the first in `points`.
+    expect(austin.attributes("tabindex")).toBe("0");
+    expect(boise.attributes("tabindex")).toBe("-1");
+    (austin.element as SVGElement).focus();
+    await flushPromises();
+    expect(wrapper.emitted("pointHover")!.at(-1)![0]).toMatchObject({
+      id: "austin",
+    });
+    await austin.trigger("keydown", { key: "ArrowRight" });
+    await flushPromises();
+    expect(document.activeElement).toBe(boise.element);
+    expect(boise.attributes("tabindex")).toBe("0");
+    expect(tip.textContent).toContain("Boise");
+    await boise.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("pointClick")!.at(-1)![0]).toMatchObject({
+      id: "boise",
+    });
+    (boise.element as SVGElement).blur();
+    await flushPromises();
+    expect(wrapper.emitted("pointHover")!.at(-1)![0]).toBeNull();
+    expect(tip.style.visibility).toBe("hidden");
+
+    // A tap on a point selects it and not the state under it.
+    vi.mocked(isTouchDevice).mockReturnValue(true);
+    try {
+      const touch = [{ clientX: onAustin.clientX, clientY: onAustin.clientY }];
+      dispatchTouch(texas, "touchstart", touch);
+      dispatchTouch(texas, "touchend", touch);
+      expect(tip.style.visibility).toBe("visible");
+      // A tap on the state takes the hover, and the point's tooltip goes.
+      const away = [{ ...touch[0], clientX: touch[0].clientX + 60 }];
+      dispatchTouch(texas, "touchstart", away);
+      dispatchTouch(texas, "touchend", away);
+      expect(tip.style.visibility).toBe("hidden");
+    } finally {
+      vi.mocked(isTouchDevice).mockReturnValue(false);
+    }
+    expect(wrapper.emitted("pointClick")).toHaveLength(3);
+    expect(wrapper.emitted("stateClick")).toHaveLength(2);
   });
 
   it("suppresses hover tooltips through resize and dismisses on map scroll", async () => {

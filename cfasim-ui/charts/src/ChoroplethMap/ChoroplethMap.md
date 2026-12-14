@@ -191,6 +191,56 @@ const hatchData = [
   { id: "Washington", value: "Not reported" },
 ];
 
+// Points demo: made-up weekly visits at clinics.
+const clinicPoints = [
+  { name: "Atlanta", coordinates: [-84.39, 33.75], value: 620, category: "above", label: true },
+  { name: "Dallas", coordinates: [-96.8, 32.78], value: 480, category: "above", label: true },
+  { name: "Nashville", coordinates: [-86.78, 36.16], value: 340, category: "above", label: true },
+  { name: "Charlotte", coordinates: [-80.84, 35.23], value: 260, category: "above", label: true },
+  { name: "St. Louis", coordinates: [-90.2, 38.63], value: 210, category: "above", label: true },
+  { name: "New Orleans", coordinates: [-90.07, 29.95], value: 150, category: "above", label: true },
+  { name: "Kansas City", coordinates: [-94.58, 39.1], value: 90, category: "above", label: true },
+  { name: "Chicago", coordinates: [-87.63, 41.88], value: 410, category: "baseline", label: true },
+  { name: "Boston", coordinates: [-71.06, 42.36], value: 300, category: "baseline", label: true },
+  { name: "Phoenix", coordinates: [-112.07, 33.45], value: 240, category: "baseline", label: true },
+  { name: "Minneapolis", coordinates: [-93.27, 44.98], value: 200, category: "baseline" },
+  { name: "Seattle", coordinates: [-122.33, 47.61], value: 180, category: "baseline", label: true },
+  { name: "Denver", coordinates: [-104.99, 39.74], value: 160, category: "baseline", label: true },
+  { name: "Miami", coordinates: [-80.19, 25.76], value: 130, category: "baseline", label: true },
+  { name: "Sacramento", coordinates: [-121.49, 38.58], value: 120, category: "baseline", label: true },
+  { name: "Salt Lake City", coordinates: [-111.89, 40.76], value: 70, category: "baseline", label: true },
+  { name: "Portland", coordinates: [-122.68, 45.52], value: 60, category: "baseline" },
+  { name: "Honolulu", coordinates: [-157.86, 21.31], value: 55, category: "baseline" },
+  { name: "Albuquerque", coordinates: [-106.65, 35.08], value: 45, category: "baseline" },
+  { name: "Anchorage", coordinates: [-149.9, 61.22], value: 30, category: "baseline" },
+  { name: "Boise", coordinates: [-116.2, 43.62], value: 25, category: "baseline" },
+  { name: "Billings", coordinates: [-108.5, 45.78], value: 20, category: "baseline" },
+];
+const clinicCategories = [
+  { value: "above", label: "Above baseline", fill: "light-dark(#8e3b8a, #cf86cb)", fillOpacity: 0.7 },
+  { value: "baseline", label: "At or below baseline", fill: "light-dark(#1f7f86, #62c6cd)", fillOpacity: 0.12 },
+];
+const clinicSize = { maxRadius: 32, legend: [500, 100, 20], legendTitle: "Visits" };
+const clinicAnnotations = [
+  {
+    coordinates: [-93.27, 44.98],
+    text: "**Minneapolis**\nBack to baseline this week",
+    offset: { x: 32, y: -40 },
+  },
+];
+const lastPoint = ref(null);
+// The same sites as plain dots, for the demo over a choropleth.
+const clinicSites = clinicPoints.map(({ name, coordinates }) => ({ name, coordinates }));
+const clinicRateScale = {
+  min: "light-dark(#f2f2f2, #37373b)",
+  max: "light-dark(#767676, #c4c4c4)",
+};
+const clinicSiteTheme = {
+  pointFill: "light-dark(#e8562f, #ff8c61)",
+  pointFillOpacity: 0.9,
+  pointStroke: "light-dark(#fff, #1a1a1a)",
+};
+
 const focusedCounty = ref(null);
 const parentFocus = computed(() => {
   const fips = focusedCounty.value;
@@ -213,7 +263,7 @@ projection; any other geography renders through the
 - [Theming](#theming-theme)
 - [Interaction](#interaction): pan and zoom, click to focus, tooltips
 - [US geography](#us-geography): counties, single states, HSAs, mixed levels
-- [Overlays](#overlays): city markers and state labels
+- [Overlays](#overlays): points, annotations, city markers and state labels
 - [Custom geography](#custom-geography-regions)
 - [Rendering](#rendering): the canvas backend for dense maps
 - [Accessibility](#accessibility) and the [API reference](#props)
@@ -704,6 +754,10 @@ stylesheet can theme every map on a page. JS `theme` values win:
 | `markerHalo`         | `--choropleth-city-halo` var                          | Halo around marker dots and labels                                                   |
 | `markerHaloWidth`    | `0.9`                                                 | Dot halo width in CSS px; `0` disables                                               |
 | `markerOpacity`      | `1`                                                   | Opacity of the whole marker layer                                                    |
+| `pointFill`          | `var(--choropleth-point-fill, var(--color-primary))`  | Fill of `points` with no fill of their own or their category's                       |
+| `pointFillOpacity`   | `0.55`                                                | `0` draws hollow rings                                                               |
+| `pointStroke`        | `--choropleth-point-stroke` var, else the fill color  | Ring around each point                                                               |
+| `pointStrokeWidth`   | `1`                                                   | Ring width in CSS px                                                                 |
 
 ## Interaction
 
@@ -1380,8 +1434,242 @@ views are never distorted.
 
 ## Overlays
 
-Two non-interactive layers sit on top of US maps. Both follow pan and zoom
-at a constant on-screen size, in both renderers.
+Four layers sit on top of the map: points, annotations, city markers and
+state labels. All follow pan and zoom at a constant on-screen size, in both
+renderers. Points and annotations work on any geography; city markers and
+state labels are for US maps.
+
+### Points (`points`)
+
+`points` draws a circle at each `{ coordinates: [lng, lat] }`: clinics,
+sampling sites, case counts. A point with a `name` or `value` shows a
+tooltip on hover. `point-label` says what the dots are: it adds one dot
+with that label to the legend, and to each point's accessible name.
+
+<ComponentDemo lazy :ready="geoReady">
+  <ChoroplethMap
+    data-testid="point-label-demo"
+    :topology="statesTopo"
+    :data="stateLabelData"
+    :color-scale="clinicRateScale"
+    :points="clinicSites"
+    point-label="Clinics"
+    :theme="clinicSiteTheme"
+    legend-title="Visits per 100k"
+    tooltip-trigger="hover"
+    title="Clinics and visit rates by state"
+    :title-style="{ align: 'center' }"
+    :height="460"
+  />
+
+<template #code>
+
+```vue
+<script setup>
+import { ChoroplethMap } from "@cfasim-ui/charts";
+import statesTopo from "us-atlas/states-10m.json";
+
+const sites = [
+  { name: "Atlanta", coordinates: [-84.39, 33.75] },
+  { name: "Chicago", coordinates: [-87.63, 41.88] },
+  // ...
+];
+
+// Neutral fills leave the color to the dots.
+const colorScale = {
+  min: "light-dark(#f2f2f2, #37373b)",
+  max: "light-dark(#767676, #c4c4c4)",
+};
+
+// A ring in the page color keeps the dots clear of the fills.
+const theme = {
+  pointFill: "light-dark(#e8562f, #ff8c61)",
+  pointFillOpacity: 0.9,
+  pointStroke: "light-dark(#fff, #1a1a1a)",
+};
+</script>
+
+<ChoroplethMap
+  :topology="statesTopo"
+  :data="visitRates"
+  :color-scale="colorScale"
+  :points="sites"
+  point-label="Clinics"
+  :theme="theme"
+  legend-title="Visits per 100k"
+  tooltip-trigger="hover"
+  title="Clinics and visit rates by state"
+  :title-style="{ align: 'center' }"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+Points can also carry a value and a group, and a name drawn on the map:
+
+- `point-size` is a radius in CSS px for every point, or a scale
+  (`{ maxRadius }`) that sizes each point by its `value`, proportional in
+  area.
+- `point-categories` styles groups of points, matched to each point's
+  `category`, with a legend dot each.
+- With a size scale the legend also shows the circle sizes; `legend: false`
+  on the scale leaves them out.
+- `label: true` on a point draws its name, inside the circle when it fits
+  and beside it otherwise.
+
+<ComponentDemo lazy :ready="geoReady">
+  <ChoroplethMap
+    data-testid="points-demo"
+    :topology="statesTopo"
+    :points="clinicPoints"
+    :point-size="clinicSize"
+    :point-categories="clinicCategories"
+    :annotations="clinicAnnotations"
+    zoom
+    title="Weekly visits at clinics"
+    :title-style="{ align: 'center' }"
+    :height="460"
+    @point-click="(p) => (lastPoint = p.point.name)"
+  />
+  <p data-testid="points-demo-clicked">
+    Last clicked point: {{ lastPoint ?? "none" }}
+  </p>
+
+<template #code>
+
+```vue
+<script setup>
+import { ChoroplethMap } from "@cfasim-ui/charts";
+import statesTopo from "us-atlas/states-10m.json";
+
+const points = [
+  {
+    name: "Atlanta",
+    coordinates: [-84.39, 33.75],
+    value: 620,
+    category: "above",
+    label: true,
+  },
+  {
+    name: "Chicago",
+    coordinates: [-87.63, 41.88],
+    value: 410,
+    category: "baseline",
+    label: true,
+  },
+  // ...
+];
+
+// A filled dot against a hollow ring: the groups differ by more than color.
+const categories = [
+  {
+    value: "above",
+    label: "Above baseline",
+    fill: "light-dark(#8e3b8a, #cf86cb)",
+    fillOpacity: 0.7,
+  },
+  {
+    value: "baseline",
+    label: "At or below baseline",
+    fill: "light-dark(#1f7f86, #62c6cd)",
+    fillOpacity: 0.12,
+  },
+];
+
+const annotations = [
+  {
+    coordinates: [-93.27, 44.98],
+    text: "**Minneapolis**\nBack to baseline this week",
+    offset: { x: 32, y: -40 },
+  },
+];
+</script>
+
+<ChoroplethMap
+  :topology="statesTopo"
+  :points="points"
+  :point-size="{
+    maxRadius: 32,
+    legend: [500, 100, 20],
+    legendTitle: 'Visits',
+  }"
+  :point-categories="categories"
+  :annotations="annotations"
+  zoom
+  title="Weekly visits at clinics"
+  :title-style="{ align: 'center' }"
+  @point-click="({ point }) => select(point)"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
+Circles draw largest first, so a small point over a large one stays on top
+and takes the pointer. The layer itself takes no pointer events: dragging
+and double-clicking on a circle still pan and zoom the map. On a map
+rendered narrower than about 640px the circles, and their legend sizes,
+shrink with it.
+
+Points show their tooltip without `tooltip-trigger` being set, and
+`tooltip-trigger="none"` turns it off. A map given `points` drops the
+features' native `<title>` tooltip, which the browser would show beside a
+point's; set `tooltip-trigger` or the `#tooltip` slot for tooltips on the
+features too.
+
+`pointClick` and `pointHover` carry `{ id, point, category }`; `id` is the
+point's `id`, or its index in `points`. The `#point-tooltip` slot receives
+the same object:
+
+```vue
+<ChoroplethMap :topology="statesTopo" :points="points">
+  <template #point-tooltip="{ point, category }">
+    <strong>{{ point.name }}</strong>
+    <div>{{ point.value }} visits ({{ category?.label }})</div>
+  </template>
+</ChoroplethMap>
+```
+
+Style points with `fill`, `fillOpacity`, `stroke` and `strokeWidth` on a
+point or its category, with the theme's `pointFill`, `pointFillOpacity`,
+`pointStroke` and `pointStrokeWidth` for the rest, or with the
+`--choropleth-point-fill`, `--choropleth-point-fill-opacity` and
+`--choropleth-point-stroke` custom properties. Labels read
+`--choropleth-point-label-color` and `--choropleth-point-label-halo`.
+
+### Annotations (`annotations`)
+
+`annotations` pins text to places. Each one anchors at
+`coordinates: [lng, lat]` and puts its label a pixel `offset` away, joined
+by a curved or straight pointer (the demo above has one). The other keys
+are those of [LineChart annotations](./line-chart#annotations): `**bold**`,
+`_italic_` and `\n` in `text`, `color`, `fontSize`, `align`,
+`verticalAlign`, `pointer`, `arrow` and the outline keys. A map has no plot
+edges, so the rule pointers are not available.
+
+```vue
+<ChoroplethMap
+  :topology="statesTopo"
+  :annotations="[
+    {
+      coordinates: [-90.07, 29.95],
+      text: 'New Orleans',
+      offset: { x: 30, y: 40 },
+    },
+    {
+      coordinates: [-100, 44.4],
+      text: '_No data_',
+      offset: { x: 0, y: 0 },
+      pointer: 'none',
+    },
+  ]"
+/>
+```
+
+An annotation off the projection (a place outside the US under
+`albersUsa`) is not drawn. On a map rendered narrower than about 640px the
+text and offsets shrink with it, down to a 9px font.
 
 ### City markers (`cities`)
 
@@ -1499,8 +1787,8 @@ labels always mark states.
   </template>
 </ComponentDemo>
 
-The labels are part of the images the menu saves and copies, as are city
-markers and the map's title and legend. The canvas renderer's PNG is the
+The labels are part of the images the menu saves and copies, as are points,
+annotations, city markers and the map's title and legend. The canvas renderer's PNG is the
 exception: it holds the map alone.
 
 Override `--choropleth-state-label-color`, `--choropleth-state-label-halo`,
@@ -1755,6 +2043,14 @@ highlight and tooltip as a hover does and emitting `stateHover`.
 hover as well. Pass `:keyboard="false"` for a map with nothing to read or
 select per feature.
 
+Each of the `points` has `role="img"` and an `aria-label` of its name,
+value and category label (`"Atlanta: 620, Above baseline"`), in both renderers,
+so a category is never carried by color alone. The points are a second tab
+stop that works as the features' does: the arrow keys move through them in
+the order of `points`, showing each one's highlight and tooltip and
+emitting `pointHover`, and <kbd>Enter</kbd> or <kbd>Space</kbd> emits
+`pointClick`. Annotation text is read as part of the map.
+
 With a `title` the root element becomes a `role="figure"` named by it, so
 the menu and controls stay reachable. `aria-label` replaces the accessible
 name with a fuller summary, and `role="img"` exposes the map as a single
@@ -1905,6 +2201,88 @@ interface MapTheme {
   markerHaloWidth?: number;
   /** Opacity of the whole marker layer. Default 1. */
   markerOpacity?: number;
+  /** Points overlay (`points` prop): default fill. */
+  pointFill?: string;
+  /** Default fill opacity. Default 0.55; 0 draws hollow rings. */
+  pointFillOpacity?: number;
+  /** Default ring color. Default: the point's fill color. */
+  pointStroke?: string;
+  /** Default ring width in CSS px. Default 1. */
+  pointStrokeWidth?: number;
+}
+```
+
+### MapPoint
+
+An entry of the `points` prop. See [Points](#points-points).
+
+```ts
+interface PointStyle {
+  fill?: string;
+  /** 0 draws a hollow ring. */
+  fillOpacity?: number;
+  /** Defaults to the fill color. */
+  stroke?: string;
+  /** Ring width in CSS px, constant at any zoom. */
+  strokeWidth?: number;
+}
+
+interface MapPoint extends PointStyle {
+  /** Identifies the point in events. Defaults to its index in `points`. */
+  id?: string;
+  /** [longitude, latitude] */
+  coordinates: [number, number];
+  /** Sizes the circle when `pointSize` is a scale; shown in the tooltip. */
+  value?: number;
+  /** Shown in the tooltip and read as the point's accessible name. */
+  name?: string;
+  /** A `pointCategories[].value`: styles the point and names its group. */
+  category?: string;
+  /** Draw `name` on the map: inside the circle when it fits, otherwise
+   * beside it. A label with no free position is dropped. */
+  label?: boolean;
+}
+
+interface PointCategory extends PointStyle {
+  /** Matches `MapPoint.category`. */
+  value: string;
+  /** Legend and accessible-name text. Defaults to `value`. */
+  label?: string;
+}
+```
+
+### PointSizeScale
+
+The object form of `point-size`: sizes each point by its `value`,
+proportional in area.
+
+```ts
+interface PointSizeScale {
+  /** Radius in CSS px of a point at `maxValue`. Default 24. */
+  maxRadius?: number;
+  /** Smallest radius drawn, in CSS px. Default 2. */
+  minRadius?: number;
+  /** The value drawn at `maxRadius`. Default: the largest `value`. */
+  maxValue?: number;
+  /** Values the legend draws a circle for. Default: three round values up
+   * to the largest. `false` leaves the sizes out of the legend. */
+  legend?: number[] | false;
+  /** Text beside the legend's circles, such as "Cases". */
+  legendTitle?: string;
+}
+```
+
+### MapAnnotation
+
+An entry of the `annotations` prop: a
+[`ChartAnnotation`](./line-chart#annotations) anchored at a place. See
+[Annotations](#annotations-annotations).
+
+```ts
+interface MapAnnotation extends Omit<ChartAnnotation, "x" | "y" | "pointer"> {
+  /** [longitude, latitude] */
+  coordinates: [number, number];
+  pointer?: "curved" | "straight" | "none";
 }
 ```
 

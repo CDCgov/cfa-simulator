@@ -158,3 +158,18 @@ export interface ChartAnnotation {
    */
   arrow?: boolean;
 }
+
+/**
+ * An annotation on a map, anchored at a place instead of a data point.
+ * Everything else is as on `ChartAnnotation`, except that a map has no
+ * plot edges for a rule to run to.
+ */
+export interface MapAnnotation extends Omit<
+  ChartAnnotation,
+  "x" | "y" | "pointer"
+> {
+  /** Anchor as `[longitude, latitude]`. */
+  coordinates: [number, number];
+  /** Connector between the anchor and the label. Default `"curved"`. */
+  pointer?: "curved" | "straight" | "none";
+}

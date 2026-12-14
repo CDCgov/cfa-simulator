@@ -273,6 +273,58 @@ test("an expanded map is a modal dialog with its tooltip inside", async ({
   await expect(trigger).toBeFocused();
 });
 
+test("points hit-test under the pointer, match the legend's sizes, and hold their size through a zoom", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/choropleth-map#points-points");
+  const map = await mapAt(page, "points-demo");
+  const site = map.locator('.choropleth-point[aria-label^="Minneapolis"]');
+  const note = map.locator(".choropleth-annotations text");
+  const before = (await site.boundingBox())!;
+
+  // The overlay takes no pointer events: the hover is a hit test.
+  await page.mouse.move(
+    before.x + before.width / 2,
+    before.y + before.height / 2,
+  );
+  await expect(
+    page.locator(".chart-tooltip-content", { hasText: "Minneapolis: 200" }),
+  ).toBeVisible();
+
+  // Area-proportional: a point of 200 against the legend's ring for 500.
+  const ring = (await map
+    .locator(".choropleth-legend-size")
+    .first()
+    .boundingBox())!;
+  expect((before.width / ring.width) ** 2).toBeCloseTo(0.4, 1);
+
+  const noteOffset = async () => {
+    const text = (await note.boundingBox())!;
+    const anchor = (await site.boundingBox())!;
+    return text.x - anchor.x;
+  };
+  const offsetBefore = await noteOffset();
+  await map.getByRole("button", { name: "Zoom in" }).click();
+  await expect
+    .poll(async () => Math.abs((await site.boundingBox())!.x - before.x))
+    .toBeGreaterThan(20);
+  // Zoomed, the circle is the same size and the note is still at its anchor.
+  expect((await site.boundingBox())!.width).toBeCloseTo(before.width, 0);
+  // Within a pixel: the browser snaps the text and the circle separately.
+  await expect
+    .poll(async () => Math.abs((await noteOffset()) - offsetBefore))
+    .toBeLessThan(1.5);
+
+  // Expanded, the legend's dots keep their size beside their labels.
+  await map.getByRole("button", { name: "Chart options" }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  const expanded = page.locator(".choropleth-wrapper.is-fullscreen");
+  await expect(expanded).toBeVisible();
+  const dot = expanded.locator(".choropleth-legend-symbol").first();
+  expect((await dot.boundingBox())!.width).toBeLessThan(20);
+});
+
 test.describe("forced colors", () => {
   test.use({ forcedColors: "active" });
 

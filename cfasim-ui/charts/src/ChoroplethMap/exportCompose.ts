@@ -2,9 +2,9 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
  * What the page draws around the map's svg, to be drawn into a standalone
- * copy of it: the overlay svg holding state labels and cities, the HTML
- * header holding the title, subtitle and legend, and the HTML note under
- * the map.
+ * copy of it: the overlay svg holding state labels, points, cities and
+ * annotations, the HTML header holding the title, subtitle and legend, and
+ * the HTML note under the map.
  */
 export interface MapExportParts {
   /** Shares the map svg's box and viewBox. */
@@ -19,7 +19,9 @@ export interface MapExportParts {
  *  has to carry inline. */
 const OVERLAY_STYLE_PROPS = [
   "fill",
+  "fill-opacity",
   "stroke",
+  "stroke-opacity",
   "stroke-width",
   "stroke-linejoin",
   "paint-order",
@@ -27,6 +29,7 @@ const OVERLAY_STYLE_PROPS = [
   "font-family",
   "font-size",
   "font-weight",
+  "font-style",
 ] as const;
 
 const TEXT_STYLE_PROPS = ["font-family", "font-size", "font-weight"] as const;
@@ -42,27 +45,37 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
-/** A copy of the overlay's marks with their computed styles inline. */
-function cloneOverlay(overlay: SVGSVGElement): SVGGElement {
-  const group = svgEl("g", {});
-  for (const child of Array.from(overlay.children)) {
-    group.appendChild(child.cloneNode(true));
-  }
+/**
+ * Write the computed styles of every element under `live` onto its
+ * counterpart under `copy`, a deep clone of it.
+ */
+function inlineStyles(live: Element, copy: Element) {
   // cloneNode keeps the tree shape, so the two lists line up by index.
-  const live = overlay.querySelectorAll<SVGElement>("*");
-  group.querySelectorAll<SVGElement>("*").forEach((target, i) => {
+  const sources = live.querySelectorAll<SVGElement>("*");
+  copy.querySelectorAll<SVGElement>("*").forEach((target, i) => {
     // Pointer targets only, with nothing to draw.
     if (target.classList.contains("choropleth-state-label-hit")) {
       target.remove();
       return;
     }
-    const computed = window.getComputedStyle(live[i]);
+    // A saved image has no keyboard stops.
+    target.removeAttribute("tabindex");
+    const computed = window.getComputedStyle(sources[i]);
     const style = OVERLAY_STYLE_PROPS.map((prop) => {
       const value = computed.getPropertyValue(prop);
       return value ? `${prop}: ${value}` : "";
     }).filter(Boolean);
     if (style.length) target.setAttribute("style", style.join("; "));
   });
+}
+
+/** A copy of the overlay's marks with their computed styles inline. */
+function cloneOverlay(overlay: SVGSVGElement): SVGGElement {
+  const group = svgEl("g", {});
+  for (const child of Array.from(overlay.children)) {
+    group.appendChild(child.cloneNode(true));
+  }
+  inlineStyles(overlay, group);
   return group;
 }
 
@@ -179,6 +192,19 @@ function drawHeader(
       }
       group.appendChild(lines);
     }
+  }
+
+  // The dots and size rings of a points legend, each an svg of its own.
+  for (const symbol of header.querySelectorAll<SVGSVGElement>(
+    ".choropleth-legend-symbol",
+  )) {
+    const copy = symbol.cloneNode(true) as SVGSVGElement;
+    inlineStyles(symbol, copy);
+    const box = place(symbol.getBoundingClientRect(), origin);
+    for (const [key, value] of Object.entries(box)) {
+      copy.setAttribute(key, String(value));
+    }
+    group.appendChild(copy);
   }
 
   const bar = header.querySelector<HTMLElement>(".choropleth-legend-gradient");

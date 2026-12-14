@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   ref,
+  shallowRef,
   watch,
   onMounted,
   onUnmounted,
@@ -103,11 +105,27 @@ import {
   type MapTheme,
   type TitleStyle,
   type LabelStyle,
+  type ChartAnnotation,
+  type MapAnnotation,
 } from "../_shared/index.js";
 import { placeTooltip } from "../tooltip-position.js";
-import ChoroplethTooltip from "./ChoroplethTooltip.vue";
+import ChoroplethTooltip, {
+  type ChoroplethTooltipData,
+} from "./ChoroplethTooltip.vue";
 import { layoutCities, boxFor, LINE_HEIGHT } from "./cityLayout.js";
 import type { CityMarker, ZoomTransformLike } from "./cityLayout.js";
+import {
+  layoutPoints,
+  maxPointValue,
+  pointAt,
+  pointRadiusPx,
+  sizeLegendValues,
+  type MapPoint,
+  type PlacedPoint,
+  type PointCategory,
+  type PointSizeScale,
+  type PointStyle,
+} from "./pointLayout.js";
 import {
   layoutStateLabels,
   fipsToStateAbbr,
@@ -601,6 +619,41 @@ const props = withDefaults(
      */
     citiesMinZoom?: number;
     /**
+     * Points drawn over the map, each a circle at `coordinates: [lng, lat]`:
+     * outbreak sites, facilities, case counts. A point shows a tooltip on
+     * hover, emits `pointHover` and `pointClick`, and is reachable from the
+     * keyboard. Circles keep their on-screen size as the map zooms, and
+     * shrink with a map rendered small. Works on any geography, including
+     * `regions`. See `MapPoint`.
+     */
+    points?: MapPoint[];
+    /**
+     * Point radius: a number of CSS px for every point (default 4), or a
+     * `PointSizeScale` that sizes each point by its `value`, proportional
+     * in area, and adds the sizes to the legend.
+     */
+    pointSize?: number | PointSizeScale;
+    /**
+     * Styles and legend entries for groups of points, matched to
+     * `MapPoint.category`. Pair a color with a second cue, such as a
+     * hollow ring (`fillOpacity: 0`) against a filled dot, so the groups
+     * don't differ by color alone.
+     */
+    pointCategories?: PointCategory[];
+    /**
+     * What a point with no category is, such as "Reported cases". Adds a
+     * dot with this label to the legend, and appends it to the accessible
+     * name of each such point.
+     */
+    pointLabel?: string;
+    /**
+     * Text notes on the map, each anchored at `coordinates: [lng, lat]`
+     * with a pixel `offset` to its label and an optional pointer line.
+     * They follow pan and zoom, and shrink with a map rendered small. See
+     * `MapAnnotation`.
+     */
+    annotations?: MapAnnotation[];
+    /**
      * Label each state with its USPS abbreviation. A label that fits renders
      * centered inside its state, colored dark or light for contrast against
      * that state's fill; a state too small for its label gets a callout —
@@ -640,7 +693,8 @@ const props = withDefaults(
      * tab stop: the arrow keys move through the features in name order,
      * Home and End jump to the first and last, each showing its tooltip
      * as a hover would; Enter or Space selects the feature as a click
-     * does; Escape hides the tooltip. Default `true`.
+     * does; Escape hides the tooltip. `points` are a second tab stop that
+     * works the same way, in both renderers. Default `true`.
      */
     keyboard?: boolean;
     /**
@@ -760,6 +814,10 @@ const emit = defineEmits<{
     state: { id: string; name: string; value?: number | string } | null,
   ): void;
   (e: "update:focus", focus: string | null): void;
+  /** A point was clicked, tapped, or activated from the keyboard. */
+  (e: "pointClick", point: PointPayload): void;
+  /** The pointer or keyboard focus moved onto a point, or off it (`null`). */
+  (e: "pointHover", point: PointPayload | null): void;
   /** The map expanded to fill the window, or collapsed. */
   (e: "update:fullscreen", expanded: boolean): void;
 }>();
@@ -777,8 +835,20 @@ interface TooltipPayload {
   feature: ChoroplethFeature;
 }
 
+/** What `pointClick`, `pointHover` and the `#point-tooltip` slot carry. */
+export interface PointPayload {
+  /** The point's `id`, or its index in `points` as a string. */
+  id: string;
+  /** The point as passed in `points`. */
+  point: MapPoint;
+  /** The point's `pointCategories` entry, when its `category` matches one. */
+  category?: PointCategory;
+}
+
 defineSlots<{
   tooltip?(props: TooltipPayload): unknown;
+  /** Tooltip content for a point; defaults to its name, value and category. */
+  "point-tooltip"?(props: PointPayload): unknown;
 }>();
 
 // The child types `feature` as `unknown` (it has no map-specific knowledge);
@@ -787,6 +857,9 @@ defineSlots<{
 const narrowSlotProps = (
   raw: { feature: unknown } & Omit<TooltipPayload, "feature">,
 ): TooltipPayload => raw as TooltipPayload;
+// Likewise for a point's tooltip, which the child carries as `point`.
+const narrowPointSlotProps = (raw: { point?: unknown }): PointPayload =>
+  raw.point as PointPayload;
 
 const containerRef = ref<HTMLElement | null>(null);
 
@@ -825,8 +898,10 @@ const slots = useSlots();
 // native-tooltip half of the per-feature name; the aria-label half is
 // unconditional).
 const hasTooltipSlot = ref(!!slots.tooltip);
+const hasPointTooltipSlot = ref(!!slots["point-tooltip"]);
 onBeforeUpdate(() => {
   hasTooltipSlot.value = !!slots.tooltip;
+  hasPointTooltipSlot.value = !!slots["point-tooltip"];
 });
 const chartDefaults = useChartDefaults(props);
 const hasInteractiveTooltip = computed(
@@ -1011,6 +1086,7 @@ let tapStart: {
   y: number;
   time: number;
   featId: string | null;
+  pointId: string | null;
 } | null = null;
 
 // Click/tap-vs-double: with the zoom interaction on, a click or tap can be
@@ -1054,6 +1130,13 @@ function setupPointerInteraction() {
   // degrades zoom/pan); taps provide the one-shot hover + tooltip instead
   // (see touchHover).
   if (isTouchDevice()) return;
+  // Points are hit-tested from the svg, ahead of the feature handlers
+  // below: registered first and in the capture phase, so a point has
+  // claimed its event by the time a feature handler sees it.
+  for (const type of POINT_POINTER_EVENTS) {
+    svg.addEventListener(type, onPointPointer, true);
+  }
+  svg.addEventListener("mouseleave", onPointLeave);
   if (isCanvas.value) {
     // No per-feature elements to delegate to — clicks resolve through the
     // picking canvas and hover through per-mousemove picking on the svg.
@@ -1072,6 +1155,10 @@ function teardownPointerInteraction() {
   const svg = svgRef.value;
   const g = mapGroupRef.value;
   if (svg) {
+    for (const type of POINT_POINTER_EVENTS) {
+      svg.removeEventListener(type, onPointPointer, true);
+    }
+    svg.removeEventListener("mouseleave", onPointLeave);
     svg.removeEventListener("click", onDelegatedEvent);
     svg.removeEventListener("mousemove", onCanvasMouseMove);
     svg.removeEventListener("mouseleave", onCanvasMouseLeave);
@@ -1109,6 +1196,14 @@ function dismissOnViewportChange(e: Event) {
   // there, where a pointer's would be stale.
   if (keyboardHoverId != null && tooltipVisible) {
     const anchor = featureClientAnchor(keyboardHoverId);
+    if (anchor) {
+      lastPointer = anchor;
+      applyTooltipPosition(anchor.x, anchor.y);
+      return;
+    }
+  }
+  if (keyboardPointId != null && tooltipVisible) {
+    const anchor = pointClientAnchor(keyboardPointId);
     if (anchor) {
       lastPointer = anchor;
       applyTooltipPosition(anchor.x, anchor.y);
@@ -1174,9 +1269,7 @@ onMounted(() => {
       // reactive) for their letterbox-aware viewport and pin — a resize can
       // change the offsets without changing viewScale, so re-place here
       // rather than relying on the viewScale watcher alone.
-      if (usCities.value?.length || usStateLabels.value) {
-        scheduleOverlayLayout();
-      }
+      if (hasOverlay.value) scheduleOverlayLayout();
     });
     svgResizeObserver.observe(svgRef.value);
   }
@@ -1236,12 +1329,10 @@ function setupZoom() {
       const t = event.transform;
       scaleK.value = t.k;
       applyStrokeScale();
-      // City markers + state labels live outside the zoomed group, so
-      // re-place them against the new transform (constant on-screen size,
-      // labels re-decluttered / re-fit).
-      if (usCities.value?.length || usStateLabels.value) {
-        scheduleOverlayLayout();
-      }
+      // The overlay layers live outside the zoomed group, so re-place
+      // them against the new transform (constant on-screen size, labels
+      // re-decluttered / re-fit).
+      if (hasOverlay.value) scheduleOverlayLayout();
       isZoomed.value = t.k !== 1 || t.x !== 0 || t.y !== 0;
       if (isZoomed.value) hasZoomed.value = true;
     })
@@ -3112,7 +3203,14 @@ function listenForTooltipEscape(on: boolean) {
 
 function showTooltip(featId: string, clientX: number, clientY: number) {
   const data = tooltipDataById.get(featId);
-  if (!data) return;
+  if (data) showTooltipData(data, clientX, clientY);
+}
+
+function showTooltipData(
+  data: ChoroplethTooltipData,
+  clientX: number,
+  clientY: number,
+) {
   const child = tooltipChildRef.value;
   if (!child) return;
   child.setData(data);
@@ -3696,6 +3794,10 @@ function setHover(pathEl: SVGPathElement) {
 // Renderer-agnostic hover entry point: canvas mode tracks an id and
 // repaints; svg mode restyles the path element.
 function setHoverId(featId: string) {
+  // A feature takes the hover from a point, and the point's tooltip goes
+  // with it: the feature may have none to replace it.
+  if (hoveredPointId != null) hideTooltip();
+  clearPointHover();
   if (isCanvas.value) {
     if (canvasHoveredId === featId) return;
     canvasHoveredId = featId;
@@ -3707,6 +3809,7 @@ function setHoverId(featId: string) {
 }
 
 function clearHover() {
+  clearPointHover();
   if (isCanvas.value) {
     if (canvasHoveredId != null) {
       canvasHoveredId = null;
@@ -3840,6 +3943,22 @@ function onFeatureFocusOut(event: FocusEvent) {
   clearHover();
 }
 
+/** Where an arrow, Home or End key moves a roving tab stop among
+ * `count` items, or null for any other key. */
+function rovingTarget(
+  key: string,
+  index: number,
+  count: number,
+): number | null {
+  let next: number;
+  if (key === "ArrowRight" || key === "ArrowDown") next = index + 1;
+  else if (key === "ArrowLeft" || key === "ArrowUp") next = index - 1;
+  else if (key === "Home") next = 0;
+  else if (key === "End") next = count - 1;
+  else return null;
+  return Math.min(count - 1, Math.max(0, next));
+}
+
 function onFeatureKeydown(event: KeyboardEvent) {
   if (!props.keyboard) return;
   const featId = eventToFeatureId(event.target);
@@ -3851,18 +3970,15 @@ function onFeatureKeydown(event: KeyboardEvent) {
     emitSelection(data);
     return;
   }
-  const index = keyboardOrder.indexOf(featId);
-  const last = keyboardOrder.length - 1;
-  let next: number;
-  if (event.key === "ArrowRight" || event.key === "ArrowDown") next = index + 1;
-  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-    next = index - 1;
-  } else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = last;
-  else return;
+  const next = rovingTarget(
+    event.key,
+    keyboardOrder.indexOf(featId),
+    keyboardOrder.length,
+  );
+  if (next == null) return;
   event.preventDefault();
   pointerFocusPending = false;
-  const nextId = keyboardOrder[Math.min(last, Math.max(0, next))];
+  const nextId = keyboardOrder[next];
   if (nextId === featId) {
     // At an end, or the tooltip was dismissed: show this feature's again.
     if (!tooltipVisible) showKeyboardHover(featId);
@@ -3932,7 +4048,7 @@ function hoverFromEvent(me: MouseEvent) {
 // Click-select semantics shared by map features and the state-label hit
 // boxes: on a zoomable map the select defers so a double-click stays a
 // zoom, and the second click of a double-click cancels it.
-function selectWithClickSemantics(data: TooltipPayload, detail: number) {
+function selectWithClickSemantics(select: () => void, detail: number) {
   if (props.zoom) {
     window.clearTimeout(pendingSelectTimer);
     pendingSelectTimer = 0;
@@ -3941,15 +4057,16 @@ function selectWithClickSemantics(data: TooltipPayload, detail: number) {
     if (detail <= 1) {
       pendingSelectTimer = window.setTimeout(() => {
         pendingSelectTimer = 0;
-        emitSelection(data);
+        select();
       }, CLICK_SELECT_DELAY_MS);
     }
   } else {
-    emitSelection(data);
+    select();
   }
 }
 
 function onDelegatedEvent(event: Event) {
+  if (pointEvents.has(event)) return;
   // Only hover is suppressed mid-gesture (stroke churn while the map
   // moves) and through the viewport settle window; clicks stay live —
   // even during zoom animations — since d3 already swallows genuine
@@ -3964,11 +4081,11 @@ function onDelegatedEvent(event: Event) {
   if (!featId) return;
   const data = tooltipDataById.get(featId);
   if (!data) return;
-  selectWithClickSemantics(data, me.detail);
+  selectWithClickSemantics(() => emitSelection(data), me.detail);
 }
 
 function onDelegatedMouseMove(event: MouseEvent) {
-  if (isZooming || isViewportSettling) return;
+  if (pointEvents.has(event) || isZooming || isViewportSettling) return;
   // A resize/scroll dismissal can also swallow the browser's re-entry
   // mouseover (it lands inside the settle window), parking the cursor on
   // a feature with no hover and no boundary crossing coming — the first
@@ -3986,6 +4103,7 @@ function hoveredFeatId(): string | null {
 }
 
 function onDelegatedMouseOut(event: MouseEvent) {
+  if (pointEvents.has(event)) return;
   const related = event.relatedTarget as Element | null;
   if (related && mapGroupRef.value?.contains(related)) return;
   // Crossing onto any element representing the hovered feature (a
@@ -4002,7 +4120,7 @@ function onDelegatedMouseOut(event: MouseEvent) {
 function onCanvasMouseMove(event: MouseEvent) {
   // Settle-window suppression needs no recovery here: hover re-resolves
   // on the next real mousemove by picking.
-  if (isZooming || isViewportSettling) return;
+  if (pointEvents.has(event) || isZooming || isViewportSettling) return;
   const featId = pickFeatureAt(event.clientX, event.clientY);
   if (featId === canvasHoveredId) {
     if (featId) moveTooltip(event.clientX, event.clientY);
@@ -4048,6 +4166,7 @@ function onTouchStart(event: TouchEvent) {
     y: t.clientY,
     time: event.timeStamp,
     featId: featureIdFromEvent(event.target, t.clientX, t.clientY),
+    pointId: pointIdAtClient(t.clientX, t.clientY, POINT_TOUCH_SLOP_PX),
   };
 }
 
@@ -4098,6 +4217,7 @@ function onTouchEnd(event: TouchEvent) {
       }
       return;
     }
+    if (start.pointId && tapPoint(start.pointId, true)) return;
     const data = start.featId ? tooltipDataById.get(start.featId) : undefined;
     if (!data) {
       // Background tap: dismiss any tap-hover state.
@@ -4112,6 +4232,11 @@ function onTouchEnd(event: TouchEvent) {
       pendingSelectTimer = 0;
       emitSelection(data);
     }, CLICK_SELECT_DELAY_MS);
+    return;
+  }
+  if (start.pointId && pointsById.has(start.pointId)) {
+    if (event.cancelable) event.preventDefault();
+    tapPoint(start.pointId, false);
     return;
   }
   if (!start.featId) {
@@ -4404,8 +4529,9 @@ function renderCityLayer() {
 
 // rAF-coalesced: zoom/pan can fire several events per frame, and the v-if
 // overlay isn't in the DOM until after Vue's patch, which rAF defers past.
-// One frame drives both overlay layers (cities + state labels). The overlay
-// is pinned to the map svg's box BEFORE either layer mutates the DOM, so
+// One frame drives every overlay layer (cities, state labels, points and
+// annotations). The overlay is pinned to the map svg's box BEFORE any layer
+// mutates the DOM, so
 // getBoundingClientRect reads the settled layout instead of one the
 // removeChild loops would dirty (which would force a synchronous reflow
 // every zoom frame). The box only changes on resize / header toggle.
@@ -4418,6 +4544,8 @@ function scheduleOverlayLayout() {
     pinToSvgBox(cityOverlayRef.value);
     renderCityLayer();
     renderStateLabelLayer();
+    renderPointLayer();
+    syncAnnotationZoom();
   });
 }
 
@@ -4530,7 +4658,7 @@ function stateLabelFill(stateId: string): string | null {
 // selectWithClickSemantics). Both backends behave exactly as if the state
 // itself were hovered.
 function onLabelHitOver(event: MouseEvent) {
-  if (isZooming || isViewportSettling) return;
+  if (claimedByPoint(event) || isZooming || isViewportSettling) return;
   const id = eventToFeatureId(event.target);
   if (!id) return;
   if (hoveredFeatId() === id) {
@@ -4542,7 +4670,7 @@ function onLabelHitOver(event: MouseEvent) {
 }
 
 function onLabelHitMove(event: MouseEvent) {
-  if (isZooming || isViewportSettling) return;
+  if (claimedByPoint(event) || isZooming || isViewportSettling) return;
   if (hoveredFeatId() !== eventToFeatureId(event.target)) {
     // A settle-window dismissal can swallow the entry mouseover, exactly
     // as on the map itself — re-establish from the first real move.
@@ -4553,6 +4681,7 @@ function onLabelHitMove(event: MouseEvent) {
 }
 
 function onLabelHitOut(event: MouseEvent) {
+  if (claimedByPoint(event)) return;
   const id = eventToFeatureId(event.target);
   // Crossing from the label onto its own state keeps the hover (svg mode
   // resolves the destination path, canvas mode picks at the exit point);
@@ -4565,9 +4694,10 @@ function onLabelHitOut(event: MouseEvent) {
 }
 
 function onLabelHitClick(event: MouseEvent) {
+  if (claimedByPoint(event)) return;
   const id = eventToFeatureId(event.target);
   const data = id ? tooltipDataById.get(id) : undefined;
-  if (data) selectWithClickSemantics(data, event.detail);
+  if (data) selectWithClickSemantics(() => emitSelection(data), event.detail);
 }
 
 // Place + paint the state-abbreviation labels. Same coordinate model as the
@@ -4682,6 +4812,636 @@ function renderStateLabelLayer() {
   }
   g.appendChild(frag);
 }
+
+// ─── Points overlay (points) ─────────────────────────────────────────────
+// One <circle> per point in the overlay svg, so the layer is identical in
+// both renderers. The overlay takes no pointer events (panning and zooming
+// have to work through a circle), so hover and click hit-test the pointer
+// against the last layout instead. The circles are kept across frames, with
+// only their positions rewritten, so keyboard focus survives a zoom.
+const POINT_LABEL_PX = 11;
+const POINT_LABEL_MIN_PX = 8;
+const POINT_LABEL_HALO_PX = 2.6;
+const POINT_LABEL_GAP_PX = 3;
+const POINT_STROKE_PX = 1;
+const POINT_HOVER_STROKE_PX = 1;
+const POINT_HIT_SLOP_PX = 3;
+const POINT_TOUCH_SLOP_PX = 10;
+const POINT_POINTER_EVENTS = [
+  "mousemove",
+  "mouseover",
+  "mouseout",
+  "click",
+] as const;
+
+// Marks sized in px (point radii and labels, annotation text and offsets)
+// shrink with a map rendered narrower than this many px per canonical unit,
+// so they don't swamp a small map. Same breakpoint as the state labels.
+const OVERLAY_FULL_SIZE_SCALE = 0.64;
+const OVERLAY_MIN_SHRINK = 0.5;
+function overlayShrink(vs: number): number {
+  return Math.min(
+    1,
+    Math.max(OVERLAY_MIN_SHRINK, vs / OVERLAY_FULL_SIZE_SCALE),
+  );
+}
+
+interface ResolvedPoint extends PointPayload {
+  /** Radius in CSS px on a full-size map. */
+  radiusPx: number;
+  /** The point's own style over its category's. */
+  style: PointStyle;
+  /** Accessible name. */
+  label: string;
+}
+
+const pointMarksRef = ref<SVGGElement | null>(null);
+const pointLabelsRef = ref<SVGGElement | null>(null);
+
+const hasPoints = computed(() => (props.points?.length ?? 0) > 0);
+const pointMaxValue = computed(() => maxPointValue(props.points ?? []));
+
+// One entry per id: a repeated id keeps its first point.
+const resolvedPoints = computed<ResolvedPoint[]>(() => {
+  const categories = new Map(
+    (props.pointCategories ?? []).map((category) => [category.value, category]),
+  );
+  const maxValue = pointMaxValue.value;
+  const byId = new Map<string, ResolvedPoint>();
+  (props.points ?? []).forEach((point, index) => {
+    const id = point.id ?? String(index);
+    if (byId.has(id)) return;
+    const category =
+      point.category != null ? categories.get(point.category) : undefined;
+    byId.set(id, {
+      id,
+      point,
+      category,
+      label: pointText({ point, category }) || "Point",
+      radiusPx: pointRadiusPx(point.value, props.pointSize, maxValue),
+      style: {
+        fill: point.fill ?? category?.fill,
+        fillOpacity: point.fillOpacity ?? category?.fillOpacity,
+        stroke: point.stroke ?? category?.stroke,
+        strokeWidth: point.strokeWidth ?? category?.strokeWidth,
+      },
+    });
+  });
+  return [...byId.values()];
+});
+const drawnPoints = computed(() => resolvedPoints.value.map((r) => r.point));
+
+const pointPayload = ({ id, point, category }: PointPayload): PointPayload => ({
+  id,
+  point,
+  category,
+});
+
+/** A point in words: its accessible name and its default tooltip. */
+function pointText({ point, category }: Omit<PointPayload, "id">): string {
+  const parts: string[] = [];
+  const value =
+    point.value == null ? undefined : formatTooltipValue(point.value);
+  if (point.name) {
+    parts.push(value == null ? point.name : `${point.name}: ${value}`);
+  } else if (value != null) {
+    parts.push(value);
+  }
+  // Its group: the category's label, or `pointLabel` without a category.
+  const group = category
+    ? (category.label ?? category.value)
+    : props.pointLabel;
+  if (group) parts.push(group);
+  return parts.join(", ");
+}
+
+// Points show a tooltip without being asked: a dot has no other way to say
+// what it is. `tooltipTrigger: "none"` still turns it off.
+const pointTooltipEnabled = computed(
+  () => hasPoints.value && props.tooltipTrigger !== "none",
+);
+// A feature's native <title> tooltip stands in for an interactive one. Not
+// under point tooltips: the browser would show the title of the feature
+// beneath a hovered point next to the point's own tooltip.
+// Decided by `points` being passed, not by its length, so a list that
+// empties and fills again doesn't rebuild every path.
+const usesNativeTitles = computed(
+  () =>
+    !hasInteractiveTooltip.value &&
+    (props.points == null || props.tooltipTrigger === "none"),
+);
+
+// Bookkeeping for the last layout. Plain state, like the path maps above.
+const pointEls = new Map<string, SVGCircleElement>();
+const pointsById = new Map<string, ResolvedPoint>();
+/** Point ids in keyboard order: the order of `points`. */
+let pointOrder: string[] = [];
+/** What the circles were last built from: a change to either rebuilds. */
+let laidOutPoints: ResolvedPoint[] | null = null;
+let laidOutProjection: unknown = null;
+let placedPoints: PlacedPoint[] = [];
+let hoveredPointId: string | null = null;
+/** The point holding the layer's tab stop. */
+let pointRovingId: string | null = null;
+/** The point whose hover the keyboard established, if any. */
+let keyboardPointId: string | null = null;
+/** A rebuild is replacing the focused circle; focus events are ours. */
+let movingPointFocus = false;
+/** Events a point has claimed; the feature handlers leave these alone. */
+const pointEvents = new WeakSet<Event>();
+
+function pointStrokePx(resolved: ResolvedPoint): number {
+  const base =
+    resolved.style.strokeWidth ??
+    props.theme?.pointStrokeWidth ??
+    POINT_STROKE_PX;
+  return resolved.id === hoveredPointId ? base + POINT_HOVER_STROKE_PX : base;
+}
+
+function syncPointStroke(id: string) {
+  const el = pointEls.get(id);
+  const resolved = pointsById.get(id);
+  if (!el || !resolved) return;
+  el.classList.toggle("is-active", id === hoveredPointId);
+  el.setAttribute(
+    "stroke-width",
+    String(pointStrokePx(resolved) / (viewScale.value || 1)),
+  );
+}
+
+function pointIdAtClient(
+  clientX: number,
+  clientY: number,
+  slopPx = POINT_HIT_SLOP_PX,
+): string | null {
+  if (placedPoints.length === 0 || !laidOutPoints) return null;
+  const p = clientToViewBox(clientX, clientY);
+  if (!p) return null;
+  const slop = slopPx / (viewScale.value || 1);
+  const hit = pointAt(placedPoints, p[0], p[1], slop);
+  return hit ? (laidOutPoints[hit.index]?.id ?? null) : null;
+}
+
+/** Client-coordinate center of a point, to anchor its tooltip without a
+ * pointer. */
+function pointClientAnchor(id: string): { x: number; y: number } | null {
+  const rect = pointEls.get(id)?.getBoundingClientRect();
+  if (!rect) return null;
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function pointTooltipData(resolved: ResolvedPoint): ChoroplethTooltipData {
+  return {
+    id: resolved.id,
+    name: resolved.point.name ?? "",
+    value: resolved.point.value,
+    feature: null,
+    point: pointPayload(resolved),
+  };
+}
+
+/** Hover a point. Without a pointer the tooltip anchors at its center. */
+function setPointHover(id: string, at = pointClientAnchor(id)) {
+  const resolved = pointsById.get(id);
+  if (!resolved) return;
+  if (hoveredPointId !== id) {
+    // Moving between points emits the new one alone, as moving between
+    // features does; a feature's hover is dropped with its own emit.
+    const previous = hoveredPointId;
+    hoveredPointId = null;
+    keyboardHoverId = null;
+    clearHover();
+    hoveredPointId = id;
+    if (previous != null) syncPointStroke(previous);
+    syncPointStroke(id);
+    emit("pointHover", pointPayload(resolved));
+  }
+  const hasContent = hasPointTooltipSlot.value || pointText(resolved) !== "";
+  if (pointTooltipEnabled.value && hasContent) {
+    showTooltipData(pointTooltipData(resolved), at?.x ?? 0, at?.y ?? 0);
+  }
+}
+
+/** Drop the point hover. The tooltip is the caller's to hide. */
+function clearPointHover() {
+  keyboardPointId = null;
+  if (hoveredPointId == null) return;
+  const previous = hoveredPointId;
+  hoveredPointId = null;
+  syncPointStroke(previous);
+  emit("pointHover", null);
+}
+
+function onPointPointer(event: MouseEvent) {
+  if (placedPoints.length === 0) return;
+  const isClick = event.type === "click";
+  const suppressed = !isClick && (isZooming || isViewportSettling);
+  const id = suppressed ? null : pointIdAtClient(event.clientX, event.clientY);
+  if (id == null) {
+    // Off every point: the features under the pointer get this event.
+    if (!isClick && hoveredPointId != null) {
+      clearPointHover();
+      hideTooltip();
+    }
+    return;
+  }
+  const resolved = pointsById.get(id);
+  if (!resolved) return;
+  if (event.type === "mouseout") {
+    // Over a point, a mouseout crossed a feature edge under it and is the
+    // point's. One that leaves the map is the feature's to clear on.
+    const next = event.relatedTarget;
+    const onMap =
+      next instanceof Node &&
+      (svgRef.value?.contains(next) || cityOverlayRef.value?.contains(next));
+    if (onMap) pointEvents.add(event);
+    return;
+  }
+  pointEvents.add(event);
+  if (isClick) {
+    selectWithClickSemantics(
+      () => emit("pointClick", pointPayload(resolved)),
+      event.detail,
+    );
+    return;
+  }
+  if (id === hoveredPointId) moveTooltip(event.clientX, event.clientY);
+  else setPointHover(id, { x: event.clientX, y: event.clientY });
+}
+
+/** For handlers outside the map svg (the state-label hit boxes), which the
+ * svg's own point listeners never see. */
+function claimedByPoint(event: MouseEvent): boolean {
+  onPointPointer(event);
+  return pointEvents.has(event);
+}
+
+function onPointLeave(event: MouseEvent) {
+  if (hoveredPointId == null || keyboardPointId != null) return;
+  // Onto a state-label hit box: its handlers re-resolve the point.
+  const next = event.relatedTarget;
+  if (next instanceof Node && cityOverlayRef.value?.contains(next)) return;
+  clearPointHover();
+  hideTooltip();
+}
+
+/** A tap on a point: hover it, then select, after the double-tap window
+ * when a second tap could still make this a zoom. */
+function tapPoint(id: string, deferSelect: boolean): boolean {
+  const resolved = pointsById.get(id);
+  if (!resolved) return false;
+  setPointHover(id);
+  const select = () => {
+    pendingSelectTimer = 0;
+    emit("pointClick", pointPayload(resolved));
+  };
+  window.clearTimeout(pendingSelectTimer);
+  if (deferSelect) {
+    pendingSelectTimer = window.setTimeout(select, CLICK_SELECT_DELAY_MS);
+  } else {
+    select();
+  }
+  return true;
+}
+
+// ── Keyboard access: the points are one tab stop, as the features are ───
+function eventToPointId(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return (
+    target.closest("[data-point-id]")?.getAttribute("data-point-id") ?? null
+  );
+}
+
+function syncPointTabindex() {
+  if (!props.keyboard) {
+    for (const el of pointEls.values()) el.removeAttribute("tabindex");
+    return;
+  }
+  if (pointRovingId == null || !pointEls.has(pointRovingId)) {
+    pointRovingId = pointOrder[0] ?? null;
+  }
+  for (const [id, el] of pointEls) {
+    el.setAttribute("tabindex", id === pointRovingId ? "0" : "-1");
+  }
+}
+
+function showPointKeyboardHover(id: string) {
+  setPointHover(id);
+  keyboardPointId = id;
+}
+
+function onPointFocusIn(event: FocusEvent) {
+  if (!props.keyboard || movingPointFocus) return;
+  const id = eventToPointId(event.target);
+  if (!id) return;
+  pointRovingId = id;
+  syncPointTabindex();
+  showPointKeyboardHover(id);
+}
+
+function onPointFocusOut(event: FocusEvent) {
+  if (movingPointFocus) return;
+  const next = event.relatedTarget;
+  if (next instanceof Node && pointMarksRef.value?.contains(next)) return;
+  if (keyboardPointId == null) return;
+  clearPointHover();
+  hideTooltip();
+}
+
+function onPointKeydown(event: KeyboardEvent) {
+  if (!props.keyboard) return;
+  const id = eventToPointId(event.target);
+  if (!id) return;
+  if (event.key === "Enter" || event.key === " ") {
+    const resolved = pointsById.get(id);
+    if (!resolved) return;
+    event.preventDefault();
+    emit("pointClick", pointPayload(resolved));
+    return;
+  }
+  const next = rovingTarget(
+    event.key,
+    pointOrder.indexOf(id),
+    pointOrder.length,
+  );
+  if (next == null) return;
+  event.preventDefault();
+  const nextId = pointOrder[next];
+  if (nextId === id) {
+    // At an end, or the tooltip was dismissed: show this point's again.
+    if (!tooltipVisible) showPointKeyboardHover(id);
+    return;
+  }
+  pointEls.get(nextId)?.focus();
+}
+
+// One circle per placed point, in draw order (largest first). Runs when the
+// points or the projection change, not per frame. A point keeps its circle
+// across runs, and circles already in order are not moved, so equal props
+// passed again (an inline object in the parent's template) leave the DOM
+// and the keyboard focus alone.
+function rebuildPointEls(resolved: ResolvedPoint[]) {
+  const previous = new Map(pointEls);
+  pointEls.clear();
+  pointsById.clear();
+  for (const placed of placedPoints) {
+    const point = resolved[placed.index];
+    let el = previous.get(point.id);
+    if (!el) {
+      el = document.createElementNS(SVG_NS, "circle");
+      el.setAttribute("class", "choropleth-point");
+      el.setAttribute("data-point-id", point.id);
+      el.setAttribute("role", "img");
+    }
+    if (el.getAttribute("aria-label") !== point.label) {
+      el.setAttribute("aria-label", point.label);
+    }
+    for (const [name, value] of Object.entries(pointStyleVars(point.style))) {
+      if (value == null) el.style.removeProperty(name);
+      else el.style.setProperty(name, value);
+    }
+    pointEls.set(point.id, el);
+    pointsById.set(point.id, point);
+  }
+  pointOrder = resolved
+    .map((point) => point.id)
+    .filter((id) => pointEls.has(id));
+  syncPointTabindex();
+
+  const marks = pointMarksRef.value;
+  const els = [...pointEls.values()];
+  const inPlace =
+    els.length === marks?.childElementCount &&
+    els.every((el, index) => marks.children[index] === el);
+  if (marks && !inPlace) {
+    // Moving the focused circle drops its focus: hand it back.
+    const active = document.activeElement;
+    const refocusId =
+      active && marks.contains(active) ? eventToPointId(active) : null;
+    movingPointFocus = true;
+    try {
+      clearChildren(marks);
+      for (const el of els) marks.appendChild(el);
+      if (refocusId) pointEls.get(refocusId)?.focus({ preventScroll: true });
+    } finally {
+      movingPointFocus = false;
+    }
+  }
+
+  const hovered =
+    hoveredPointId == null ? undefined : pointsById.get(hoveredPointId);
+  if (hovered) {
+    syncPointStroke(hovered.id);
+    if (tooltipVisible) {
+      tooltipChildRef.value?.setData(pointTooltipData(hovered));
+    }
+  } else if (hoveredPointId != null) {
+    clearPointHover();
+    hideTooltip();
+  }
+}
+
+// Place the points against the current zoom: positions apply the transform
+// in JS and sizes divide by viewScale, as in the other overlay layers.
+function renderPointLayer() {
+  const labels = pointLabelsRef.value;
+  const proj = mapProjection.value;
+  const resolved = resolvedPoints.value;
+  const vs = viewScale.value || 1;
+  const shrink = overlayShrink(vs);
+  const labelPx = Math.max(POINT_LABEL_MIN_PX, POINT_LABEL_PX * shrink);
+  const { k, x, y } = overlayTransform();
+  // Nothing is placed until the layer's groups and the projection exist.
+  placedPoints =
+    labels && proj
+      ? layoutPoints(
+          drawnPoints.value,
+          (coord) => proj(coord),
+          { k, x, y },
+          {
+            width: width.value,
+            height: height.value,
+            viewScale: vs,
+            radiusPx: (index) => resolved[index].radiusPx * shrink,
+            labelPx,
+            gapPx: POINT_LABEL_GAP_PX,
+          },
+        )
+      : [];
+  // Styles and names are baked into the circles, and the placed set only
+  // changes with the points or the projection.
+  if (laidOutPoints !== resolved || laidOutProjection !== proj) {
+    rebuildPointEls(resolved);
+    laidOutPoints = resolved;
+    laidOutProjection = proj;
+  }
+  if (!labels) return;
+
+  const font = labelPx / vs;
+  const halo = (POINT_LABEL_HALO_PX * (labelPx / POINT_LABEL_PX)) / vs;
+  clearChildren(labels);
+  const frag = document.createDocumentFragment();
+  for (const placed of placedPoints) {
+    const point = resolved[placed.index];
+    const el = pointEls.get(point.id);
+    if (!el) continue;
+    el.setAttribute("cx", String(placed.x));
+    el.setAttribute("cy", String(placed.y));
+    el.setAttribute("r", String(placed.radius));
+    el.setAttribute("stroke-width", String(pointStrokePx(point) / vs));
+    if (!placed.label) continue;
+    const text = document.createElementNS(SVG_NS, "text");
+    text.setAttribute("x", String(placed.label.x));
+    text.setAttribute("y", String(placed.label.y));
+    text.setAttribute("text-anchor", placed.label.anchor);
+    text.setAttribute("dominant-baseline", "central");
+    text.setAttribute("font-size", String(font));
+    text.setAttribute("stroke-width", String(halo));
+    text.setAttribute("class", "choropleth-point-label");
+    text.textContent = point.point.name ?? "";
+    frag.appendChild(text);
+  }
+  labels.appendChild(frag);
+}
+
+// Theme styling for the layer, as CSS custom properties the circles read
+// (a point's own or its category's style overrides them per circle).
+function pointStyleVars(style: PointStyle) {
+  return {
+    "--choropleth-point-fill": style.fill,
+    "--choropleth-point-fill-opacity":
+      style.fillOpacity == null ? undefined : String(style.fillOpacity),
+    "--choropleth-point-stroke": style.stroke,
+  };
+}
+
+const themePointStyle = computed<PointStyle>(() => ({
+  fill: props.theme?.pointFill,
+  fillOpacity: props.theme?.pointFillOpacity,
+  stroke: props.theme?.pointStroke,
+  strokeWidth: props.theme?.pointStrokeWidth,
+}));
+
+const pointLayerStyle = computed(() => ({
+  ...pointStyleVars(themePointStyle.value),
+  "--choropleth-point-highlight": highlightInlineStroke.value,
+}));
+
+// ── Points in the legend ─────────────────────────────────────────────────
+const LEGEND_DOT_RADIUS = 5;
+
+/** A dot per point category, then one for `pointLabel`. */
+const pointLegendItems = computed(() => {
+  if (!hasPoints.value) return [];
+  const entries: { label: string; style: PointStyle }[] = (
+    props.pointCategories ?? []
+  ).map((category) => ({
+    label: category.label ?? category.value,
+    style: category,
+  }));
+  if (props.pointLabel) entries.push({ label: props.pointLabel, style: {} });
+  const theme = themePointStyle.value;
+  return entries.map(({ label, style }) => ({
+    label,
+    style: pointStyleVars({
+      fill: style.fill ?? theme.fill,
+      fillOpacity: style.fillOpacity ?? theme.fillOpacity,
+      stroke: style.stroke ?? theme.stroke,
+    }),
+    strokeWidth: style.strokeWidth ?? theme.strokeWidth ?? POINT_STROKE_PX,
+  }));
+});
+
+/** The circles of a `pointSize` scale, at the size the map draws them. */
+const pointSizeLegend = computed(() => {
+  const size = props.pointSize;
+  if (!hasPoints.value || typeof size !== "object" || size.legend === false) {
+    return null;
+  }
+  const maxValue = size.maxValue ?? pointMaxValue.value;
+  const values = size.legend ?? sizeLegendValues(maxValue);
+  if (values.length === 0) return null;
+  const shrink = overlayShrink(viewScale.value || 1);
+  const strokeWidth = themePointStyle.value.strokeWidth ?? POINT_STROKE_PX;
+  return {
+    title: size.legendTitle,
+    strokeWidth,
+    items: values.map((value) => {
+      const radius = pointRadiusPx(value, size, maxValue) * shrink;
+      return {
+        value,
+        // Two significant digits below 1, where a fixed decimal reads "0".
+        label:
+          Math.abs(value) < 1
+            ? String(Number(value.toPrecision(2)))
+            : formatLegendValue(value),
+        radius,
+        // Room for the ring's own width around the circle.
+        box: Math.ceil(2 * radius + strokeWidth),
+      };
+    }),
+  };
+});
+
+// ─── Annotations (annotations) ───────────────────────────────────────────
+// Drawn by the shared ChartAnnotations in a group scaled back to CSS px,
+// so text, offsets and pointers keep the sizes they have on other charts.
+// The group sits in the overlay svg, so both renderers and the exported
+// image get it. Loaded on first use: a map without annotations doesn't
+// carry their renderer.
+const ChartAnnotations = defineAsyncComponent(
+  () => import("../_shared/ChartAnnotations.vue"),
+);
+const ANNOTATION_FONT_PX = 13;
+const ANNOTATION_MIN_FONT_PX = 9;
+
+// The zoom the annotations were last placed against. Reactive, unlike the
+// d3 transform, so ChartAnnotations re-projects when the frame updates it.
+const annotationZoom = shallowRef<ZoomTransformLike>({ k: 1, x: 0, y: 0 });
+
+const mapAnnotations = computed<ChartAnnotation[]>(() => {
+  const shrink = overlayShrink(viewScale.value || 1);
+  return (props.annotations ?? []).map(({ coordinates, ...rest }) => {
+    const fontSize = rest.fontSize ?? ANNOTATION_FONT_PX;
+    return {
+      ...rest,
+      x: coordinates[0],
+      y: coordinates[1],
+      fontSize: Math.max(
+        Math.min(fontSize, ANNOTATION_MIN_FONT_PX),
+        fontSize * shrink,
+      ),
+      offset: { x: rest.offset.x * shrink, y: rest.offset.y * shrink },
+    };
+  });
+});
+
+/** `[lng, lat]` to CSS px within the map's box, or null off the projection. */
+function projectAnnotation(
+  longitude: number,
+  latitude: number,
+): { x: number; y: number } | null {
+  const p = mapProjection.value?.([longitude, latitude]);
+  if (!p) return null;
+  const t = annotationZoom.value;
+  const vs = viewScale.value || 1;
+  return { x: (t.k * p[0] + t.x) * vs, y: (t.k * p[1] + t.y) * vs };
+}
+
+function syncAnnotationZoom() {
+  if (mapAnnotations.value.length === 0) return;
+  const { k, x, y } = overlayTransform();
+  annotationZoom.value = { k, x, y };
+}
+
+// Whether anything draws in the overlay svg above the map.
+const hasOverlay = computed(
+  () =>
+    Boolean(usCities.value?.length) ||
+    usStateLabels.value ||
+    hasPoints.value ||
+    mapAnnotations.value.length > 0,
+);
 
 // ── DC enlargement runtime (see the dcEffScale computed) ────────────────
 // The base geometry stays unscaled everywhere (featuresGeo, projection fit,
@@ -4854,7 +5614,7 @@ function rebuildPaths() {
     return;
   }
 
-  const wantsTitleFallback = !hasInteractiveTooltip.value;
+  const wantsTitleFallback = usesNativeTitles.value;
 
   // Single DocumentFragment append → one layout flush for the whole batch.
   // Feature paths carry no stroke-width of their own — they inherit the
@@ -5163,7 +5923,11 @@ const legendVisible = computed(
   () =>
     props.legend &&
     legendShown.value &&
-    (isCategorical.value || isThreshold.value || props.data),
+    (isCategorical.value ||
+      isThreshold.value ||
+      props.data ||
+      pointLegendItems.value.length > 0 ||
+      pointSizeLegend.value),
 );
 
 const sortedThresholdStops = computed(() =>
@@ -5189,6 +5953,12 @@ const compactTickFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
+function formatLegendValue(v: number): string {
+  if (Math.abs(v) >= 1000) return compactTickFormat.format(v);
+  if (Number.isInteger(v)) return String(v);
+  return v.toFixed(1).replace(/\.0$/, "");
+}
+
 const continuousTicks = computed(() => {
   const { min, max } = extent.value;
   const range = max - min;
@@ -5197,13 +5967,7 @@ const continuousTicks = computed(() => {
   for (let i = 1; i <= count; i++) {
     const t = i / (count + 1);
     const v = min + range * t;
-    const formatted =
-      Math.abs(v) >= 1000
-        ? compactTickFormat.format(v)
-        : Number.isInteger(v)
-          ? String(v)
-          : v.toFixed(1).replace(/\.0$/, "");
-    ticks.push({ value: formatted, pct: t * 100 });
+    ticks.push({ value: formatLegendValue(v), pct: t * 100 });
   }
   return ticks;
 });
@@ -5308,7 +6072,7 @@ const { announcement: menuAnnouncement, copy: copyToClipboard } =
   useCopyFeedback();
 
 // A saved or copied image carries what the page draws around the svg: the
-// state labels and cities, the title, subtitle and legend, and the note.
+// overlay layers, the title, subtitle and legend, and the note.
 function composeExport(clone: SVGSVGElement, live: SVGSVGElement) {
   const stops: string[] = [];
   for (let step = 0; step <= 10; step++)
@@ -5355,10 +6119,23 @@ const menuItems = computed<ChartMenuItem[]>(() => {
 // to the static state outline, so an async change to the feature set (e.g.
 // the HSA mapping arriving) wouldn't otherwise change `pathGenerator`.
 watch(
-  () => [featuresGeo.value, pathGenerator.value, hasInteractiveTooltip.value],
+  () => [featuresGeo.value, pathGenerator.value, usesNativeTitles.value],
   () => rebuildPaths(),
 );
-watch(() => props.keyboard, syncRovingTabindex);
+watch(
+  () => props.keyboard,
+  () => {
+    syncRovingTabindex();
+    syncPointTabindex();
+  },
+);
+// The tooltip child mounts with the first thing that needs it, which can be
+// after the map: its size observer attaches then.
+watch(
+  () => hasInteractiveTooltip.value || pointTooltipEnabled.value,
+  () => attachTooltipObserver(),
+  { flush: "post" },
+);
 
 // Runtime `renderer` flip → redo the backend-dependent mount work against
 // the new backend. `flush: "post"` so the v-if `<canvas>` has been
@@ -5372,6 +6149,7 @@ watch(
     if (hoveredEl || canvasHoveredId) emit("stateHover", null);
     hoveredEl = null;
     canvasHoveredId = null;
+    clearPointHover();
     hideTooltip();
     teardownPointerInteraction();
     setupPointerInteraction();
@@ -5489,8 +6267,8 @@ watch(
   { flush: "post" },
 );
 
-// Overlay layers (cities + state labels) → re-place through the shared rAF
-// frame. Fires on data change, projection refit (state/geoType/tightFit),
+// Overlay layers (cities, state labels, points, annotations) → re-place
+// through the shared rAF frame. Fires on data change, projection refit (state/geoType/tightFit),
 // and container resize (viewScale). `flush: "post"` so the v-if overlay
 // exists before we paint into it. One watcher: the frame renders both
 // layers regardless of which dep fired.
@@ -5504,6 +6282,13 @@ watch(
     // Halo width is written as an attribute inside renderCityLayer, so a
     // theme change needs a re-render (colors/opacity are style-bound).
     props.theme?.markerHaloWidth,
+    // Points: the resolved list covers data, size scale, categories and
+    // the accessible names.
+    resolvedPoints.value,
+    props.theme?.pointStrokeWidth,
+    // Annotations place themselves, but against the zoom this frame syncs.
+    mapAnnotations.value.length > 0,
+    hasOverlay.value,
     // Title/legend form an in-flow header above the map; toggling it moves the
     // map svg, so re-pin the overlay to match.
     shownTitle.value,
@@ -5553,7 +6338,7 @@ watch(
   () => fullscreen.fullscreenStyle.value?.padding,
   () => {
     pinToSvgBox(canvasRef.value);
-    if (usCities.value?.length || usStateLabels.value) scheduleOverlayLayout();
+    if (hasOverlay.value) scheduleOverlayLayout();
   },
   { flush: "post" },
 );
@@ -5572,6 +6357,7 @@ watch(
           'is-fullscreen': fullscreen.isFullscreen.value,
           'is-export-sized': fullscreen.exportSize.value !== null,
           'is-geometry-pending': hsaGeometryPending,
+          'has-zoom-controls': showZoomControls,
         },
       ]"
       :style="fullscreen.fullscreenStyle.value"
@@ -5630,7 +6416,7 @@ watch(
             {{ legendTitle }}
           </span>
           <div
-            v-if="!isCategorical && !isThreshold"
+            v-if="!isCategorical && !isThreshold && data"
             class="choropleth-legend-continuous"
           >
             <div
@@ -5671,6 +6457,54 @@ watch(
               </svg>
             </span>
             {{ item.label }}
+          </span>
+          <span
+            v-for="item in pointLegendItems"
+            :key="item.label"
+            class="choropleth-legend-item"
+          >
+            <svg
+              class="choropleth-legend-symbol"
+              :width="2 * LEGEND_DOT_RADIUS + 2"
+              :height="2 * LEGEND_DOT_RADIUS + 2"
+              aria-hidden="true"
+            >
+              <circle
+                class="choropleth-legend-point"
+                :cx="LEGEND_DOT_RADIUS + 1"
+                :cy="LEGEND_DOT_RADIUS + 1"
+                :r="LEGEND_DOT_RADIUS"
+                :stroke-width="item.strokeWidth"
+                :style="item.style"
+              />
+            </svg>
+            {{ item.label }}
+          </span>
+          <span v-if="pointSizeLegend" class="choropleth-legend-sizes">
+            <span v-if="pointSizeLegend.title" class="choropleth-legend-title">
+              {{ pointSizeLegend.title }}
+            </span>
+            <span
+              v-for="item in pointSizeLegend.items"
+              :key="item.value"
+              class="choropleth-legend-item"
+            >
+              <svg
+                class="choropleth-legend-symbol"
+                :width="item.box"
+                :height="item.box"
+                aria-hidden="true"
+              >
+                <circle
+                  class="choropleth-legend-size"
+                  :cx="item.box / 2"
+                  :cy="item.box / 2"
+                  :r="item.radius"
+                  :stroke-width="pointSizeLegend.strokeWidth"
+                />
+              </svg>
+              {{ item.label }}
+            </span>
           </span>
         </div>
       </div>
@@ -5730,12 +6564,14 @@ watch(
       zoom). pointer-events: none lets hover/click fall through to the map.
       -->
       <svg
-        v-if="(usCities && usCities.length) || usStateLabels"
+        v-if="hasOverlay"
         ref="cityOverlayRef"
         class="choropleth-city-overlay"
+        :aria-hidden="
+          hasPoints || mapAnnotations.length > 0 ? undefined : 'true'
+        "
         :viewBox="`0 0 ${width} ${height}`"
         preserveAspectRatio="xMidYMid meet"
-        aria-hidden="true"
       >
         <!-- Delegated hover/click for the label hit rects (the only children
         that opt into pointer events); one listener set instead of four per
@@ -5743,16 +6579,40 @@ watch(
         <g
           ref="stateLabelLayerRef"
           class="choropleth-state-labels"
+          aria-hidden="true"
           @mouseover="onLabelHitOver"
           @mousemove="onLabelHitMove"
           @mouseout="onLabelHitOut"
           @click="onLabelHitClick"
         />
+        <!-- Points sit under the city markers, whose dots are small. The
+        circles carry the accessible names; the labels repeat them. -->
+        <g v-if="hasPoints" class="choropleth-points" :style="pointLayerStyle">
+          <g
+            ref="pointMarksRef"
+            @focusin="onPointFocusIn"
+            @focusout="onPointFocusOut"
+            @keydown="onPointKeydown"
+          />
+          <g ref="pointLabelsRef" aria-hidden="true" />
+        </g>
         <g
           ref="cityLayerRef"
           class="choropleth-cities"
           :style="cityLayerStyle"
+          aria-hidden="true"
         />
+        <!-- Scaled back to CSS px (the overlay's viewBox is canonical). -->
+        <g
+          v-if="mapAnnotations.length > 0"
+          class="choropleth-annotations"
+          :transform="`scale(${1 / (viewScale || 1)})`"
+        >
+          <ChartAnnotations
+            :annotations="mapAnnotations"
+            :project="projectAnnotation"
+          />
+        </g>
       </svg>
       <div v-if="shownNote" class="choropleth-note" :style="noteInlineStyle">
         {{ shownNote }}
@@ -5768,12 +6628,19 @@ watch(
         @reset="resetZoom"
       />
       <ChoroplethTooltip
-        v-if="hasInteractiveTooltip"
+        v-if="hasInteractiveTooltip || pointTooltipEnabled"
         ref="tooltipChildRef"
         :mode="tooltipMode"
       >
         <template #default="raw">
-          <slot name="tooltip" v-bind="narrowSlotProps(raw)">
+          <slot
+            v-if="raw.point"
+            name="point-tooltip"
+            v-bind="narrowPointSlotProps(raw)"
+          >
+            {{ pointText(narrowPointSlotProps(raw)) }}
+          </slot>
+          <slot v-else name="tooltip" v-bind="narrowSlotProps(raw)">
             <span v-if="tooltipFormat" v-html="tooltipFormat(raw)" />
             <template v-else-if="raw.value == null">{{ raw.name }}</template>
             <template v-else>
@@ -5924,6 +6791,48 @@ watch(
   font-weight: 500;
 }
 
+/* Points overlay. Colors are custom properties so the theme (on the group),
+   a category or a point (on its circle) and a stylesheet can each set
+   them; radii and ring widths are set in JS (canonical units) so circles
+   keep their on-screen size under zoom. Circles are created imperatively
+   (rebuildPointEls), so rules for them need :deep(). */
+.choropleth-points {
+  font-family: var(--font-family, system-ui, sans-serif);
+}
+
+.choropleth-points :deep(.choropleth-point),
+.choropleth-legend-point {
+  fill: var(--choropleth-point-fill, var(--color-primary, #0057b7));
+  fill-opacity: var(--choropleth-point-fill-opacity, 0.55);
+  stroke: var(
+    --choropleth-point-stroke,
+    var(--choropleth-point-fill, var(--color-primary, #0057b7))
+  );
+}
+
+.choropleth-points :deep(.choropleth-point) {
+  outline: none;
+}
+
+/* Hover and keyboard focus take the map's highlight color; the ring tells
+   keyboard focus apart. */
+.choropleth-points :deep(.choropleth-point.is-active) {
+  stroke: var(--choropleth-point-highlight);
+}
+
+.choropleth-points :deep(.choropleth-point:focus-visible) {
+  outline: 2px solid var(--color-primary, #0057b7);
+  outline-offset: 1px;
+}
+
+.choropleth-points :deep(.choropleth-point-label) {
+  fill: var(--choropleth-point-label-color, #1a1a1a);
+  stroke: var(--choropleth-point-label-halo, #fff);
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  font-weight: 500;
+}
+
 .choropleth-canvas {
   position: absolute;
   top: 0;
@@ -5991,6 +6900,12 @@ watch(
   color: currentColor;
 }
 
+/* A header wide enough to reach the zoom controls in the corner (a long
+   legend) stops short of them, and of the menu button opposite. */
+.choropleth-wrapper.has-zoom-controls .choropleth-header {
+  max-width: calc(100% - 96px);
+}
+
 .choropleth-title {
   font-size: 14px;
   font-weight: 600;
@@ -6020,8 +6935,10 @@ watch(
 
 .choropleth-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  justify-content: center;
+  gap: 8px 14px;
   font-size: 13px;
   line-height: 1.2;
 }
@@ -6059,6 +6976,28 @@ watch(
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* Sized by its attributes: outranks the map svg's fluid width above, in
+   the expanded view too. */
+.choropleth-wrapper .choropleth-legend .choropleth-legend-symbol {
+  display: block;
+  flex: none;
+  width: auto;
+  height: auto;
+}
+
+/* The size key: rings at the radii the map draws, each with its value. */
+.choropleth-legend-sizes {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.choropleth-legend-size {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.6;
 }
 
 .choropleth-legend-continuous {

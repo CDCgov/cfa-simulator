@@ -7,6 +7,8 @@ export interface ChoroplethTooltipData {
   name: string;
   value?: number | string;
   feature: unknown;
+  /** Set when the tooltip is for a point instead of a feature. */
+  point?: unknown;
 }
 
 withDefaults(

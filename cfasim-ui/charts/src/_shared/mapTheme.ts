@@ -115,6 +115,22 @@ export interface MapTheme {
   markerHaloWidth?: number;
   /** Opacity of the whole marker layer (dots, labels, halos). Default 1. */
   markerOpacity?: number;
+  /**
+   * Points overlay (the `points` prop layer): fill of a point with no
+   * `fill` of its own or its category's (sets `--choropleth-point-fill`).
+   * Default `var(--color-primary, #0057b7)`. Like the marker keys, the
+   * point keys resolve in CSS directly.
+   */
+  pointFill?: string;
+  /** Fill opacity of such a point. Default 0.55; 0 draws hollow rings. */
+  pointFillOpacity?: number;
+  /**
+   * Ring color of a point with no `stroke` of its own or its category's
+   * (sets `--choropleth-point-stroke`). Default: the point's fill color.
+   */
+  pointStroke?: string;
+  /** Ring width of such a point, in CSS px. Default 1. */
+  pointStrokeWidth?: number;
 }
 
 /** Theme values resolved to canvas-paintable colors. */
@@ -180,13 +196,17 @@ const RESOLVED_KEYS: readonly (keyof ResolvedMapTheme)[] = [
   "highlight",
 ];
 
-/** Every `MapTheme` key: the resolved channels plus the marker overlay. */
+/** Every `MapTheme` key: the resolved channels plus the overlay layers. */
 const THEME_KEYS: readonly (keyof MapTheme)[] = [
   ...RESOLVED_KEYS,
   "markerColor",
   "markerHalo",
   "markerHaloWidth",
   "markerOpacity",
+  "pointFill",
+  "pointFillOpacity",
+  "pointStroke",
+  "pointStrokeWidth",
 ];
 
 /** Shallow per-key equality; undefined and {} compare equal. */

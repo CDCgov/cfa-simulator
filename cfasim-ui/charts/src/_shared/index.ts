@@ -59,7 +59,7 @@ export {
 export { default as ChartAxisLabels } from "./ChartAxisLabels.vue";
 export { default as ChartText } from "./ChartText.vue";
 export { useChartCommon } from "./useChartCommon.js";
-export type { ChartAnnotation } from "./annotations.js";
+export type { ChartAnnotation, MapAnnotation } from "./annotations.js";
 export { default as ChartIntervals } from "./ChartIntervals.vue";
 export { default as ChartTooltipContent } from "./ChartTooltipContent.vue";
 export { default as ChartGridLines } from "./ChartGridLines.vue";

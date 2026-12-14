@@ -99,11 +99,13 @@ const SCENARIOS = [
     lazyChunks: 0,
   },
   {
+    // The annotation renderer loads when a map first has `annotations`.
     name: "charts: ChoroplethMap only",
     pkg: "@cfasim-ui/charts",
     imports: ["ChoroplethMap"],
-    limit: 66 * KB,
-    lazyChunks: 0,
+    limit: 68 * KB,
+    lazyChunks: 1,
+    lazyLimit: 4 * KB,
   },
   {
     // The translator renders all three cartesian charts, so it carries them.
