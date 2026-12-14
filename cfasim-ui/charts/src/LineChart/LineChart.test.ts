@@ -104,7 +104,7 @@ describe("LineChart", () => {
     });
     expect(
       wrapper
-        .findAll('path[fill="none"]:not([data-testid])')
+        .findAll('[data-testid="line"]')
         .map((path) => commands(path.attributes("d")!)),
     ).toEqual(["MCC", "MLLLL"]);
     expect(commands(wrapper.find('path[stroke="none"]').attributes("d")!)).toBe(
@@ -1274,6 +1274,40 @@ describe("LineChart", () => {
       });
       await findOverlay(controlled).trigger("mousemove", { clientX: 200 });
       expect(controlled.find(".tip").text()).toBe("1");
+    });
+
+    it("tags lines, areas, and sections with their prop indices, skipping hidden ones", () => {
+      const wrapper = mount(LineChart, {
+        props: {
+          ...baseProps,
+          series: [
+            { data: [1, 2, 3], legend: "Low" },
+            { data: [3, 4, 5], legend: "High", outline: true },
+          ],
+          areas: [
+            { lower: [0, 1, 2], upper: [2, 3, 4], legend: "Low band" },
+            { lower: [2, 3, 4], upper: [4, 5, 6], legend: "High band" },
+          ],
+          areaSections: [
+            { seriesIndex: 0, startIndex: 0, endIndex: 1 },
+            { seriesIndex: 1, startIndex: 1, endIndex: 2 },
+            { startIndex: 0, endIndex: 1 },
+          ],
+          hiddenSeries: ["Low", "Low band"],
+        },
+      });
+      const marks = (testId: string, attribute: string) =>
+        wrapper
+          .findAll(`[data-testid="${testId}"]`)
+          .map((mark) => mark.attributes(attribute));
+      expect(marks("line", "data-series")).toEqual(["1"]);
+      expect(marks("line-outline", "data-series")).toEqual(["1"]);
+      expect(marks("area", "data-area")).toEqual(["1"]);
+      expect(marks("section-fill", "data-section")).toEqual(["1", "2"]);
+      expect(marks("section-fill", "data-series")).toEqual(["1", undefined]);
+      expect(marks("section-line", "data-section")).toEqual(["1"]);
+      expect(marks("section-line", "data-series")).toEqual(["1"]);
+      expect(marks("section-edge", "data-section")).toEqual(["2", "2"]);
     });
 
     it("matches the hover dot to the series' own dot size, shape, and fill", async () => {

@@ -3007,6 +3007,40 @@ until the user clicks Download:
 <LineChart :data="cases" :csv="() => buildCsv(cases, dates)" />
 ```
 
+### Selecting marks
+
+Lines, areas and area sections carry a `data-testid` naming what they are
+and a data attribute holding their index in the prop they came from, so CSS,
+tests and scripts can pick out one of them. The index is the position in the
+prop array, and does not shift when other series are hidden from the legend.
+
+| Mark                           | `data-testid`  | Index attributes                |
+| ------------------------------ | -------------- | ------------------------------- |
+| Series line                    | `line`         | `data-series`                   |
+| Series outline                 | `line-outline` | `data-series`                   |
+| Area                           | `area`         | `data-area`                     |
+| Area section fill              | `section-fill` | `data-section`, `data-series`\* |
+| Area section line              | `section-line` | `data-section`, `data-series`   |
+| Edges of a full-height section | `section-edge` | `data-section`                  |
+
+\* Only on a section with a `seriesIndex`.
+
+A `class` on the chart lands on its wrapper, so it can scope the selector.
+In a scoped `<style>`, wrap the whole selector in `:deep()`, as the wrapper
+does not carry your component's scope id:
+
+```css
+/* The second series' line */
+.my-chart [data-testid="line"][data-series="1"] {
+  stroke-linecap: square;
+}
+
+/* The first area */
+.my-chart [data-testid="area"][data-area="0"] {
+  fill-opacity: 0.4;
+}
+```
+
 ## Accessibility
 
 A chart with nothing to operate inside it is exposed as a single labeled

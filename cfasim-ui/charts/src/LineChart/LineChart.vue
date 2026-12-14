@@ -1352,6 +1352,7 @@ const seriesRender = computed(() =>
     return [
       {
         s,
+        seriesIndex: i,
         path: line ? toPath(s) : "",
         points: s.dots ? toPoints(s, i) : [],
         gradient: gradient && { id: `${gradientId}-${i}`, ...gradient },
@@ -1362,9 +1363,9 @@ const seriesRender = computed(() =>
 
 /** Per-area fill path. */
 const areaRender = computed(() =>
-  allAreas.value
-    .filter((a) => !isHidden(a.legend))
-    .map((a) => ({ a, path: toAreaPath(a) })),
+  allAreas.value.flatMap((a, areaIndex) =>
+    isHidden(a.legend) ? [] : [{ a, areaIndex, path: toAreaPath(a) }],
+  ),
 );
 
 const SECTION_LAYOUT_DEFAULTS: Required<AreaSectionLayout> = {
@@ -1413,7 +1414,9 @@ const sectionBarY = computed(
  */
 const sectionRender = computed(() => {
   const rendered = [];
-  for (const sec of props.areaSections ?? []) {
+  const sections = props.areaSections ?? [];
+  for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
+    const sec = sections[sectionIndex];
     if (
       sec.seriesIndex != null &&
       isHidden(allSeries.value[sec.seriesIndex]?.legend)
@@ -1428,6 +1431,7 @@ const sectionRender = computed(() => {
       : padding.value.top + innerH.value;
     rendered.push({
       sec,
+      sectionIndex,
       extended,
       bottomY,
       fillPath: toSectionPath(sec, span, true, bottomY),
@@ -3254,8 +3258,10 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         <g :clip-path="isZoomed ? `url(#${clipId})` : undefined">
           <!-- areas -->
           <path
-            v-for="({ a, path }, i) in areaRender"
-            :key="'area' + i"
+            v-for="{ a, areaIndex, path } in areaRender"
+            :key="'area' + areaIndex"
+            data-testid="area"
+            :data-area="areaIndex"
             :d="path"
             class="legend-dim"
             :opacity="dimFor(a.legend)"
@@ -3274,8 +3280,8 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           />
           <!-- data lines and dots -->
           <g
-            v-for="({ s, path, points, gradient }, i) in seriesRender"
-            :key="i"
+            v-for="{ s, seriesIndex, path, points, gradient } in seriesRender"
+            :key="seriesIndex"
             class="legend-dim"
             :opacity="dimFor(s.legend)"
           >
@@ -3305,9 +3311,12 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
               stroke-linecap="round"
               stroke-linejoin="round"
               data-testid="line-outline"
+              :data-series="seriesIndex"
             />
             <path
               v-if="s.line !== false"
+              data-testid="line"
+              :data-series="seriesIndex"
               :d="path"
               fill="none"
               :stroke="
@@ -3361,8 +3370,8 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           "
         >
           <g
-            v-for="(r, i) in sectionRender"
-            :key="'areasec' + i"
+            v-for="r in sectionRender"
+            :key="'areasec' + r.sectionIndex"
             class="legend-dim"
             :opacity="
               r.sec.seriesIndex != null
@@ -3372,6 +3381,8 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           >
             <path
               data-testid="section-fill"
+              :data-section="r.sectionIndex"
+              :data-series="r.sec.seriesIndex"
               :d="r.fillPath"
               :fill="r.color"
               :fill-opacity="r.sec.opacity ?? 0.15"
@@ -3379,6 +3390,9 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
             />
             <path
               v-if="r.sec.seriesIndex != null"
+              data-testid="section-line"
+              :data-section="r.sectionIndex"
+              :data-series="r.sec.seriesIndex"
               :d="r.linePath"
               fill="none"
               :stroke="r.sec.lineColor ?? r.color"
@@ -3390,6 +3404,8 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
               <line
                 v-for="(x, j) in [r.startX, r.endX]"
                 :key="j"
+                data-testid="section-edge"
+                :data-section="r.sectionIndex"
                 :x1="x"
                 :y1="padding.top"
                 :x2="x"
