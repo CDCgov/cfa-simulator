@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatDate, parseDate } from "./dateFormat";
+import { clampDate, formatDate, parseDate } from "./dateFormat";
 
 describe("dateFormat", () => {
   it("parses default, custom, unpadded, and month-name formats", () => {
@@ -34,5 +34,16 @@ describe("dateFormat", () => {
     for (const fmt of ["yyyy-mm-dd", "dd/mm/yyyy", "mmm d, yyyy", "yy.m.d"]) {
       expect(parseDate(formatDate(date, fmt), fmt)).toEqual(date);
     }
+  });
+
+  it("clamps a date to whichever bounds are set", () => {
+    const min = { year: 2026, month: 5, day: 1 };
+    const max = { year: 2026, month: 5, day: 31 };
+    const before = { year: 2026, month: 4, day: 30 };
+    const after = { year: 2026, month: 6, day: 1 };
+    expect(clampDate(before, min, max)).toEqual(min);
+    expect(clampDate(after, min, max)).toEqual(max);
+    expect(clampDate(before, null, max)).toEqual(before);
+    expect(clampDate(after, min, null)).toEqual(after);
   });
 });

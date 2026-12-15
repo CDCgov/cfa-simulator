@@ -34,6 +34,7 @@ import "../_internal/datefield.css";
 import {
   DEFAULT_DATE_FORMAT,
   addDays,
+  clampDate,
   compareDates,
   daysBetween,
   formatDate,
@@ -116,6 +117,10 @@ const { boundsError, formatError } = dateMessages({
 
 const ORDER_ERROR = "The end date must be on or after the start date";
 
+// Screen readers may not report a text input's value changing under the
+// keyboard, so each stepped date is also sent to a live region.
+const stepAnnouncement = ref("");
+
 /** Text, error and commit for one of the two inputs. */
 function useSide(model: Ref<string | undefined>, isStart: boolean) {
   const text = ref("");
@@ -143,6 +148,8 @@ function useSide(model: Ref<string | undefined>, isStart: boolean) {
   }
 
   function commit() {
+    // Emptied so that stepping back onto the last announced date speaks again.
+    stepAnnouncement.value = "";
     if (text.value.trim() === "") {
       error.value = props.required
         ? `Enter ${isStart ? "a start" : "an end"} date`
@@ -161,6 +168,24 @@ function useSide(model: Ref<string | undefined>, isStart: boolean) {
   }
 
   /**
+   * Move the typed date by `days`, staying within `min` and `max` and on
+   * its side of the other end.
+   */
+  function step(event: KeyboardEvent, days: number) {
+    // Arrows pick an IME candidate while composing.
+    if (event.isComposing) return;
+    const typed = parseDate(text.value, inputFormat.value);
+    if (!typed) return;
+    event.preventDefault();
+    const inOrder = isStart
+      ? clampDate(addDays(typed, days), null, other.value)
+      : clampDate(addDays(typed, days), other.value, null);
+    text.value = display(clampDate(inOrder, minParts.value, maxParts.value));
+    commit();
+    stepAnnouncement.value = text.value;
+  }
+
+  /**
    * The other end changed: retry typed text that was rejected (it may be
    * in order now), else refresh the error shown for the model value.
    */
@@ -169,7 +194,7 @@ function useSide(model: Ref<string | undefined>, isStart: boolean) {
     else showModel();
   }
 
-  return { text, error, commit, showModel, onOtherChange };
+  return { text, error, commit, step, showModel, onOtherChange };
 }
 
 const startSide = useSide(start, true);
@@ -326,6 +351,8 @@ function clear() {
           :aria-describedby="startDescribedBy"
           @blur="startSide.commit"
           @keydown.enter="startSide.commit"
+          @keydown.up.exact="startSide.step($event, 1)"
+          @keydown.down.exact="startSide.step($event, -1)"
         />
         <span
           v-if="layout === 'split'"
@@ -349,6 +376,8 @@ function clear() {
           :aria-describedby="endDescribedBy"
           @blur="endSide.commit"
           @keydown.enter="endSide.commit"
+          @keydown.up.exact="endSide.step($event, 1)"
+          @keydown.down.exact="endSide.step($event, -1)"
         />
         <button
           v-if="
@@ -369,6 +398,9 @@ function clear() {
       </div>
       <!-- prettier-ignore -->
       <p class="cfasim-date-error" aria-live="polite"><span v-if="startSide.error.value" :id="`${id}-start-error`">{{ startSide.error.value }}</span><span v-if="endErrorShown" :id="`${id}-end-error`">{{ endSide.error.value }}</span></p>
+      <span class="visually-hidden" aria-live="polite">{{
+        stepAnnouncement
+      }}</span>
       <PopoverPortal>
         <PopoverContent
           class="cfasim-date-picker-content"

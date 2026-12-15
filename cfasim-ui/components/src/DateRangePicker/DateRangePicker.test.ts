@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { mount, type DOMWrapper, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import DateRangePicker from "./DateRangePicker.vue";
 
@@ -71,6 +71,26 @@ describe("DateRangePicker", () => {
     await nextTick();
     expect(mounted.props("start")).toBe("2026-07-10");
     expect(mounted.props("end")).toBe("2026-07-31");
+  });
+
+  it("steps each end with Up/Down, stopping at the other end and at max", async () => {
+    const mounted = mountPicker({
+      start: "2026-05-14",
+      end: "2026-05-15",
+      max: "2026-05-16",
+    });
+    const press = async (input: DOMWrapper<Element>, key: string) => {
+      for (let count = 0; count < 3; count++) {
+        await input.trigger("keydown", { key });
+      }
+    };
+    await press(startInput(mounted), "ArrowUp");
+    expect(mounted.props("start")).toBe("2026-05-15");
+    await press(endInput(mounted), "ArrowUp");
+    expect(mounted.props("end")).toBe("2026-05-16");
+    await press(endInput(mounted), "ArrowDown");
+    expect(mounted.props("end")).toBe("2026-05-15");
+    expect(errorText(mounted)).toBe("");
   });
 
   it("validates min/max bounds and required", async () => {

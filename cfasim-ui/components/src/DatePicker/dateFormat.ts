@@ -168,6 +168,17 @@ export function compareDates(a: DateParts, b: DateParts) {
   return a.year - b.year || a.month - b.month || a.day - b.day;
 }
 
+/** `date`, or the bound it falls outside of. */
+export function clampDate(
+  date: DateParts,
+  min: DateParts | null,
+  max: DateParts | null,
+): DateParts {
+  if (min && compareDates(date, min) < 0) return min;
+  if (max && compareDates(date, max) > 0) return max;
+  return date;
+}
+
 const DAY_MS = 86_400_000;
 const utc = (d: DateParts) => Date.UTC(d.year, d.month - 1, d.day);
 

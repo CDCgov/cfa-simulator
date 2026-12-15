@@ -99,6 +99,42 @@ describe("DatePicker", () => {
     expect(inputOf(mounted).attributes("aria-invalid")).toBe("true");
   });
 
+  it("steps the typed date with Up/Down, stopping at max and leaving other text alone", async () => {
+    const mounted = mountPicker({
+      modelValue: "2026-05-30",
+      displayFormat: "mmm d, yyyy",
+      max: "2026-06-01",
+    });
+    const element = inputOf(mounted).element as HTMLInputElement;
+    for (let press = 0; press < 3; press++) {
+      await inputOf(mounted).trigger("keydown", { key: "ArrowUp" });
+    }
+    expect(mounted.props("modelValue")).toBe("2026-06-01");
+    expect(element.value).toBe("Jun 1, 2026");
+    const announcement = mounted.find(".visually-hidden[aria-live]");
+    expect(announcement.text()).toBe("Jun 1, 2026");
+    await inputOf(mounted).trigger("blur");
+    expect(announcement.text()).toBe("");
+
+    // Typed text that is not committed yet is what gets stepped.
+    await inputOf(mounted).setValue("may 1, 2026");
+    await inputOf(mounted).trigger("keydown", { key: "ArrowDown" });
+    expect(mounted.props("modelValue")).toBe("2026-04-30");
+
+    await inputOf(mounted).trigger("keydown", {
+      key: "ArrowUp",
+      shiftKey: true,
+    });
+    await inputOf(mounted).trigger("keydown", {
+      key: "ArrowUp",
+      isComposing: true,
+    });
+    await inputOf(mounted).setValue("soon");
+    await inputOf(mounted).trigger("keydown", { key: "ArrowUp" });
+    expect(mounted.props("modelValue")).toBe("2026-04-30");
+    expect(element.value).toBe("soon");
+  });
+
   it("selects a date from the calendar and clamps month/year selects to min/max", async () => {
     const mounted = mountPicker({
       modelValue: "2025-06-10",

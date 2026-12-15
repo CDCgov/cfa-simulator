@@ -34,6 +34,7 @@ import "../_internal/datefield.css";
 import {
   DEFAULT_DATE_FORMAT,
   addDays,
+  clampDate,
   compareDates,
   daysBetween,
   formatDate,
@@ -115,7 +116,13 @@ watch(
   { immediate: true },
 );
 
+// Screen readers may not report a text input's value changing under the
+// keyboard, so each stepped date is also sent to a live region.
+const stepAnnouncement = ref("");
+
 function commit() {
+  // Emptied so that stepping back onto the last announced date speaks again.
+  stepAnnouncement.value = "";
   const text = local.value;
   if (text.trim() === "") {
     error.value = props.required ? "Enter a date" : "";
@@ -129,6 +136,23 @@ function commit() {
   local.value = display(p);
   const value = formatDate(p, props.format);
   if (value !== model.value) model.value = value;
+}
+
+/** Move the typed date by `days`, staying within `min` and `max`. */
+function step(event: KeyboardEvent, days: number) {
+  // Arrows pick an IME candidate while composing.
+  if (event.isComposing) return;
+  const typed = parseDate(local.value, inputFormat.value);
+  if (!typed) return;
+  event.preventDefault();
+  const stepped = clampDate(
+    addDays(typed, days),
+    minParts.value,
+    maxParts.value,
+  );
+  local.value = display(stepped);
+  commit();
+  stepAnnouncement.value = local.value;
 }
 
 const open = ref(false);
@@ -213,6 +237,8 @@ function onSelect(date: DateValue | undefined) {
           v-bind="ariaProps"
           @blur="commit"
           @keydown.enter="commit"
+          @keydown.up.exact="step($event, 1)"
+          @keydown.down.exact="step($event, -1)"
         />
         <button
           v-if="clearable && !required && local"
@@ -229,6 +255,9 @@ function onSelect(date: DateValue | undefined) {
       </div>
       <!-- prettier-ignore -->
       <p :id="`${id}-error`" class="cfasim-date-error" aria-live="polite">{{ error }}</p>
+      <span class="visually-hidden" aria-live="polite">{{
+        stepAnnouncement
+      }}</span>
       <PopoverPortal>
         <PopoverContent
           class="cfasim-date-picker-content"

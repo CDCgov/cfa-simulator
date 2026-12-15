@@ -25,6 +25,10 @@ hover. The value is only emitted once both ends are picked. Typed dates
 commit per field on blur or Enter, like [DatePicker](./date-picker), and an
 end before the start is flagged and not emitted.
 
+In either field, <kbd>↑</kbd> and <kbd>↓</kbd> move the typed date a day
+later or earlier and commit it. A date stops at `min` and `max` and at the
+other end of the range, and each new date is announced to screen readers.
+
 ## Examples
 
 <script setup>
