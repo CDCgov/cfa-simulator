@@ -1,6 +1,24 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.6] - 2026-12-16
+
+### Bug Fixes
+
+- **charts:** Match LineChart hover dot to dot size, shape and fill
+
+### Chores
+
+- Add headroom to bundle size limits
+
+### Features
+
+- **charts:** Add subtitle and note with expanded-only visibility
+- **charts:** Add hatched fills to ChoroplethMap
+- **charts:** Add points and annotations to ChoroplethMap
+- **charts:** Add index data attributes to LineChart marks
+- **components:** Step date picker fields with the arrow keys
+
 ## [0.17.5] - 2026-12-12
 
 ### Features

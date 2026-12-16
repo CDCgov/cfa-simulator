@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "cfasim-model"
-version = "0.17.5"
+version = "0.17.6"
 dependencies = [
  "js-sys",
  "serde",
