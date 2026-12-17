@@ -17,7 +17,7 @@ defineProps<{
   /** Row center in svg pixels. */
   y: number;
   /** Fill of the ramp rect, a gradient `url(#…)`. */
-  fill: string;
+  fill?: string;
   fontSize: number;
   textFill: string;
   fontWeight?: number | string;

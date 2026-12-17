@@ -10,6 +10,9 @@ import {
   type ShallowRef,
   type WritableComputedRef,
 } from "vue";
+import type { LegendLayout } from "./chartProps.js";
+import type { InlineLegendItem } from "./inlineLegend.js";
+import type { resolveLabelStyle } from "./useChartPadding.js";
 
 export interface FacetExtent {
   min: number;
@@ -24,6 +27,21 @@ export interface FacetVerticalPadding {
 
 /** Left padding of a panel that leaves its y axis to the row's first one. */
 export const FACET_LEFT_PADDING = 8;
+
+/** A chart's part in the legend its group draws. */
+export interface FacetChartLegend {
+  items: () => readonly InlineLegendItem[];
+  labelStyle: () => ReturnType<typeof resolveLabelStyle>;
+  layout: () => LegendLayout | undefined;
+  position: () => "top" | "bottom" | undefined;
+  toggle: () => boolean | "isolate" | undefined;
+  highlight: () => boolean | undefined;
+  hiddenLabels: () => readonly string[];
+  setHidden: (labels: string[]) => void;
+  setHighlight: (label: string | null) => void;
+  /** Reports a click on one of `items`. */
+  click: (label: string) => void;
+}
 
 /**
  * What a chart tells the `ChartFacets` around it. The group combines each of
@@ -42,13 +60,18 @@ export interface FacetChart {
   yAxisWidth: () => number;
   /** Null while the chart is expanded out of the group. */
   verticalPadding: () => FacetVerticalPadding | null;
+  /** Left edge of the text over the plot. */
+  headerLeft: () => number;
+  legend: FacetChartLegend;
 }
 
 /** State the charts of one `ChartFacets` share. Extents are null when not shared. */
 export interface FacetGroup {
+  charts: ReadonlySet<FacetChart>;
   register: (chart: FacetChart) => void;
   sharesX: ComputedRef<boolean>;
   sharesY: ComputedRef<boolean>;
+  sharesLegend: ComputedRef<boolean>;
   xExtent: ComputedRef<FacetExtent | null>;
   yExtent: ComputedRef<FacetExtent | null>;
   visibleYExtent: ComputedRef<FacetExtent | null>;
@@ -57,6 +80,8 @@ export interface FacetGroup {
   zoomY: ShallowRef<FacetExtent | null>;
   yAxisWidth: ComputedRef<number>;
   verticalPadding: ComputedRef<FacetVerticalPadding>;
+  hiddenLabels: ShallowRef<string[]>;
+  highlightedLabel: ShallowRef<string | null>;
 }
 
 /** A chart's place in its group. */
@@ -73,6 +98,7 @@ const FACET_PANEL_KEY =
 export function createFacetGroup(options: {
   sharedX: () => boolean;
   sharedY: () => boolean;
+  sharedLegend: () => boolean;
 }): FacetGroup {
   const charts = shallowReactive(new Set<FacetChart>());
 
@@ -99,12 +125,14 @@ export function createFacetGroup(options: {
   }
 
   return {
+    charts,
     register(chart) {
       charts.add(chart);
       onScopeDispose(() => charts.delete(chart));
     },
     sharesX: computed(options.sharedX),
     sharesY: computed(options.sharedY),
+    sharesLegend: computed(options.sharedLegend),
     xExtent: combinedExtent(options.sharedX, (chart) => chart.xExtent()),
     yExtent: combinedExtent(options.sharedY, (chart) => chart.yExtent()),
     visibleYExtent: combinedExtent(options.sharedY, (chart) =>
@@ -131,6 +159,8 @@ export function createFacetGroup(options: {
       }
       return { top, bottom };
     }),
+    hiddenLabels: shallowRef([]),
+    highlightedLabel: shallowRef(null),
   };
 }
 
@@ -143,6 +173,22 @@ export function useFacetPanel(): FacetPanel | undefined {
   return inject(FACET_PANEL_KEY, undefined);
 }
 
+/** A chart's state that is the group's while shared, else its own. */
+export function useFacetState<T>(
+  shared: ShallowRef<T> | undefined,
+  isShared: () => boolean,
+  initial: T,
+): WritableComputedRef<T> {
+  const own = shallowRef(initial) as ShallowRef<T>;
+  const current = () => (shared && isShared() ? shared : own);
+  return computed({
+    get: () => current().value,
+    set: (value) => {
+      current().value = value;
+    },
+  });
+}
+
 /**
  * A chart's zoom window on one axis: the group's while that axis is shared,
  * else its own. `offset` is what the chart's axis adds to its internal
@@ -153,13 +199,13 @@ export function useFacetZoom(
   isShared: () => boolean,
   offset: () => number = () => 0,
 ): WritableComputedRef<FacetExtent | null> {
-  const own = shallowRef<FacetExtent | null>(null);
+  const zoom = useFacetState(shared, isShared, null);
+  // The chart's own window needs no conversion, so it gets no rounding.
+  const shift = () => (shared && isShared() ? offset() : 0);
   return computed({
-    get: () =>
-      shared && isShared() ? shiftExtent(shared.value, -offset()) : own.value,
+    get: () => shiftExtent(zoom.value, -shift()),
     set: (extent) => {
-      if (shared && isShared()) shared.value = shiftExtent(extent, offset());
-      else own.value = extent;
+      zoom.value = shiftExtent(extent, shift());
     },
   });
 }

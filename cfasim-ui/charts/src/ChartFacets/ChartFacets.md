@@ -43,11 +43,11 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
   return {
     label: `From week ${startWeek}`,
     series: [
-      { x: weeks, y: noIntervention, color: "#868e96", dashed: true },
-      { x: weeks, y: infections, color: "#1098ad", strokeWidth: 2 },
+      { x: weeks, y: noIntervention, color: "#868e96", dashed: true, legend: "No intervention" },
+      { x: weeks, y: infections, color: "#1098ad", strokeWidth: 2, legend: "Intervention" },
     ],
     areas: [
-      { x: weeks, upper: scaled(infections, 1.2), lower: scaled(infections, 0.8), color: "#1098ad" },
+      { x: weeks, upper: scaled(infections, 1.2), lower: scaled(infections, 0.8), color: "#1098ad", legend: "Intervention", showInLegend: false, showInTooltip: false },
     ],
     annotations: [
       {
@@ -106,6 +106,9 @@ leaves more of a small panel to its plot.
         :height="200"
         :menu="false"
         y-tick-label-position="above"
+        tooltip-trigger="hover"
+        :tooltip-title="(week) => `Week ${week}`"
+        legend-toggle
         y-grid
       />
     </template>
@@ -122,10 +125,33 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
   return {
     label: `From week ${startWeek}`,
     series: [
-      { x: weeks, y: noIntervention, color: "#868e96", dashed: true },
-      { x: weeks, y: infections, color: "#1098ad", strokeWidth: 2 },
+      {
+        x: weeks,
+        y: noIntervention,
+        color: "#868e96",
+        dashed: true,
+        legend: "No intervention",
+      },
+      {
+        x: weeks,
+        y: infections,
+        color: "#1098ad",
+        strokeWidth: 2,
+        legend: "Intervention",
+      },
     ],
-    areas: [{ x: weeks, upper: high, lower: low, color: "#1098ad" }],
+    // The same legend label, so the band hides with its line.
+    areas: [
+      {
+        x: weeks,
+        upper: high,
+        lower: low,
+        color: "#1098ad",
+        legend: "Intervention",
+        showInLegend: false,
+        showInTooltip: false,
+      },
+    ],
     // A dotted line where the intervention starts.
     annotations: [
       {
@@ -159,6 +185,9 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
         :height="200"
         :menu="false"
         y-tick-label-position="above"
+        tooltip-trigger="hover"
+        :tooltip-title="(week) => `Week ${week}`"
+        legend-toggle
         y-grid
       />
     </template>
@@ -168,6 +197,16 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
 
   </template>
 </ComponentDemo>
+
+### Shared legend
+
+The group draws one legend for all of its panels. Marks with the same `legend`
+label share an item, taking its look from the first panel that has it, and the
+charts' `legend-position`, `legend-layout`, `legend-toggle` and
+`legend-highlight` apply to it: in the demo above, clicking an item hides that
+series in every panel. Set `:shared-legend="false"` to give each panel a
+legend, or `show-legend="expanded"` on the charts for none. Items that describe
+one panel's data, such as a color scale, stay in that panel.
 
 ### Switch between facets and an overlay
 

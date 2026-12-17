@@ -117,6 +117,12 @@ export {
   type ColorScaleLegendLayout,
 } from "./colorScaleLegend.js";
 export { default as ChartColorScaleLegend } from "./ChartColorScaleLegend.vue";
+export { default as ChartInlineLegend } from "./ChartInlineLegend.vue";
+export {
+  isFacetLegendItem,
+  isMarkItem,
+  type InlineLegendItem,
+} from "./inlineLegend.js";
 export {
   parseRgb,
   relativeLuminance,
@@ -152,5 +158,6 @@ export {
   FACET_LEFT_PADDING,
   shiftExtent,
   useFacetPanel,
+  useFacetState,
   useFacetZoom,
 } from "./chartFacets.js";

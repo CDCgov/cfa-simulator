@@ -267,6 +267,38 @@ function gridLegendLayout(
   return { positions, rowCount: Math.ceil(widths.length / cols) };
 }
 
+/** Flows legend items into rows `available` pixels wide. */
+export function layoutLegend(
+  labels: readonly InlineLegendLabel[],
+  available: number,
+  layout: LegendLayout = "inline",
+): { positions: PositionedLegendItem[]; rowCount: number } {
+  if (labels.length === 0) return { positions: [], rowCount: 0 };
+  if (layout !== "inline") {
+    return gridLegendLayout(
+      labels.map(estimateLegendItemWidth),
+      available,
+      typeof layout === "object" ? layout.columns : undefined,
+    );
+  }
+  const positions: PositionedLegendItem[] = [];
+  let row = 0;
+  let x = 0;
+  for (const label of labels) {
+    const w = estimateLegendItemWidth(label);
+    // Wrap to a new row when the item won't fit, except when we're
+    // already at row-start (`x === 0`): a single oversized label gets
+    // its own row instead of triggering an infinite-wrap loop.
+    if (x > 0 && x + w > available) {
+      row++;
+      x = 0;
+    }
+    positions.push({ x, row, width: w });
+    x += w + LEGEND_ITEM_GAP;
+  }
+  return { positions, rowCount: row + 1 };
+}
+
 /**
  * Computes the standard chart padding (top/right/bottom/left) and the
  * derived inner plotting region (innerW, innerH). Shared by LineChart
@@ -304,38 +336,13 @@ export function useChartPadding(opts: ChartPaddingOptions) {
       horizontalPadding.value.right,
   );
 
-  const inlineLegendLayout = computed<{
-    positions: PositionedLegendItem[];
-    rowCount: number;
-  }>(() => {
-    const labels = opts.inlineLegendLabels();
-    if (labels.length === 0) return { positions: [], rowCount: 0 };
-    const available = Math.max(0, innerW.value);
-    const layout = opts.legendLayout?.() ?? "inline";
-    if (layout !== "inline") {
-      return gridLegendLayout(
-        labels.map(estimateLegendItemWidth),
-        available,
-        typeof layout === "object" ? layout.columns : undefined,
-      );
-    }
-    const positions: PositionedLegendItem[] = [];
-    let row = 0;
-    let x = 0;
-    for (const label of labels) {
-      const w = estimateLegendItemWidth(label);
-      // Wrap to a new row when the item won't fit, except when we're
-      // already at row-start (`x === 0`): a single oversized label gets
-      // its own row instead of triggering an infinite-wrap loop.
-      if (x > 0 && x + w > available) {
-        row++;
-        x = 0;
-      }
-      positions.push({ x, row, width: w });
-      x += w + LEGEND_ITEM_GAP;
-    }
-    return { positions, rowCount: row + 1 };
-  });
+  const inlineLegendLayout = computed(() =>
+    layoutLegend(
+      opts.inlineLegendLabels(),
+      Math.max(0, innerW.value),
+      opts.legendLayout?.(),
+    ),
+  );
 
   /**
    * The plot's width in view: less than `innerW` when a scrolling plot

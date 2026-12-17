@@ -85,8 +85,10 @@ import {
   colorScaleFn,
   colorRampStops,
   layoutColorScaleLegend,
-  ChartColorScaleLegend,
-  type ColorScaleLegendLayout,
+  ChartInlineLegend,
+  isFacetLegendItem,
+  isMarkItem,
+  type InlineLegendItem,
   lineColorGradient,
   type ColorScale,
   type ChartMarker,
@@ -103,6 +105,7 @@ import {
   FACET_LEFT_PADDING,
   shiftExtent,
   useFacetPanel,
+  useFacetState,
   useFacetZoom,
 } from "../_shared/index.js";
 
@@ -475,6 +478,8 @@ const facetGroup = facetPanel?.group;
 /** In its place among the other panels, rather than expanded out of it. */
 const isFacet = computed(() => !!facetPanel && !isFullscreen.value);
 const showsYAxis = computed(() => !isFacet.value || facetPanel!.showsYAxis());
+/** Whether the facets share one legend, and the state behind it. */
+const sharesLegend = () => !!facetGroup?.sharesLegend.value;
 const shownYLabel = computed(() =>
   showsYAxis.value ? props.yLabel : undefined,
 );
@@ -685,9 +690,12 @@ const {
   isHidden,
   toggle: toggleLegend,
   isolate: isolateLegend,
+  hiddenLabels,
+  setHidden,
 } = useLegendToggle({
   hidden: () => props.hiddenSeries,
   legendShown: () => legendShown.value,
+  state: useFacetState<string[]>(facetGroup?.hiddenLabels, sharesLegend, []),
   onUpdate: (hidden) => emit("update:hiddenSeries", hidden),
 });
 
@@ -702,6 +710,11 @@ const {
   toggle: () => props.legendToggle,
   isHidden,
   seriesLabel: (i) => allSeries.value[i]?.legend,
+  state: useFacetState<string | null>(
+    facetGroup?.highlightedLabel,
+    sharesLegend,
+    null,
+  ),
   onChange: (label) => emit("legendHover", label),
 });
 
@@ -1600,28 +1613,6 @@ const sectionLabels = computed<{
   return { labels: items, extraHeight };
 });
 
-interface InlineLegendItem {
-  label: string;
-  color: string;
-  type: "series" | "area" | "section" | "scale";
-  /** Resolved `stroke-dasharray` of the legend's line sample. */
-  dash?: string;
-  fillOpacity?: number;
-  /** Series only: false for a dots-only series. */
-  line?: boolean;
-  /** Series only: colored per point, so `color` is the scale's ramp. */
-  ramp?: boolean;
-  dot?: {
-    r: number;
-    fill: string;
-    opacity?: number;
-    stroke?: string;
-    shape?: DotShape;
-  };
-  /** Color-scale legend: title, min, ramp and max laid out in a row. */
-  scale?: ColorScaleLegendLayout;
-}
-
 function legendTextWidth(text: string): number {
   const { fontSize, fontWeight } = legendResolved.value;
   return textWidthOrEstimate(
@@ -1635,7 +1626,7 @@ const rampStops = computed(() =>
   colorRampStops(colorScaleResolved.value?.range),
 );
 
-const inlineLegendItems = computed<InlineLegendItem[]>(() => {
+const allLegendItems = computed<InlineLegendItem[]>(() => {
   const items: InlineLegendItem[] = [];
   if (!legendShown.value) return items;
   for (const s of allSeries.value) {
@@ -1708,6 +1699,13 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
   }
   return items;
 });
+
+/** The items this chart draws, less those the facets' legend shows. */
+const inlineLegendItems = computed(() =>
+  isFacet.value && sharesLegend()
+    ? allLegendItems.value.filter((item) => !isFacetLegendItem(item))
+    : allLegendItems.value,
+);
 
 const inlineLegendLabels = computed(() =>
   inlineLegendItems.value.map((item) =>
@@ -2438,6 +2436,19 @@ facetGroup?.register({
   hasDateX: () => resolvedXAxis.value.isDate,
   yAxisWidth: () => yTickLabels.leftPadding.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
+  headerLeft: () => headerLeftX.value,
+  legend: {
+    items: () => allLegendItems.value.filter(isFacetLegendItem),
+    labelStyle: () => legendResolved.value,
+    layout: () => props.legendLayout,
+    position: () => props.legendPosition,
+    toggle: () => props.legendToggle,
+    highlight: () => props.legendHighlight,
+    hiddenLabels: () => hiddenLabels.value,
+    setHidden,
+    setHighlight,
+    click: (label) => emit("legendClick", label),
+  },
 });
 
 const positionedLegendItems = computed(() =>
@@ -2448,31 +2459,6 @@ const positionedLegendItems = computed(() =>
     legendY.value,
   ),
 );
-
-/** Items that stand for a toggleable, highlightable mark. */
-function isMarkItem(item: InlineLegendItem): boolean {
-  return item.type !== "section" && item.type !== "scale";
-}
-
-function legendItemHidden(item: InlineLegendItem): boolean {
-  return isMarkItem(item) && isHidden(item.label);
-}
-
-/**
- * Svg hover targets behind the legend items; with `legendToggle` the
- * overlay buttons report hover instead.
- */
-function legendHoverable(item: InlineLegendItem): boolean {
-  return legendHitTargets.value && isMarkItem(item);
-}
-
-function onLegendEnter(item: InlineLegendItem) {
-  if (legendHoverable(item)) setHighlight(item.label);
-}
-
-function onLegendClick(item: InlineLegendItem) {
-  if (legendHoverable(item)) emit("legendClick", item.label);
-}
 
 /** A toggle button click: toggle that mark, or isolate it. */
 function onLegendToggle(label: string) {
@@ -2485,10 +2471,6 @@ function onLegendToggle(label: string) {
   } else {
     toggleLegend(label);
   }
-}
-
-function onLegendLeave(item: InlineLegendItem) {
-  if (legendHoverable(item)) setHighlight(null);
 }
 
 const legendToggleItems = computed(() =>
@@ -3170,104 +3152,16 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
             />
           </linearGradient>
         </defs>
-        <g v-if="positionedLegendItems.length > 0">
-          <g
-            v-for="(item, i) in positionedLegendItems"
-            :key="'ileg' + i"
-            :opacity="legendItemHidden(item) ? 0.4 : undefined"
-            :class="{ 'legend-hoverable': legendHoverable(item) }"
-            @mouseenter="onLegendEnter(item)"
-            @mouseleave="onLegendLeave(item)"
-            @click="onLegendClick(item)"
-          >
-            <rect
-              v-if="legendHoverable(item)"
-              class="legend-hit"
-              :x="item.x - 4"
-              :y="item.y - INLINE_LEGEND_ROW_HEIGHT / 2"
-              :width="item.width + 8"
-              :height="INLINE_LEGEND_ROW_HEIGHT"
-              fill="transparent"
-            />
-            <!-- series indicator: line and/or dot -->
-            <template v-if="item.type === 'series'">
-              <rect
-                v-if="item.line && item.ramp"
-                :x="item.x"
-                :y="item.y - 1"
-                width="12"
-                height="2"
-                :fill="item.color"
-              />
-              <line
-                v-else-if="item.line"
-                :x1="item.x"
-                :y1="item.y"
-                :x2="item.x + 12"
-                :y2="item.y"
-                :stroke="item.color"
-                stroke-width="2"
-                :stroke-dasharray="item.dash"
-              />
-              <path
-                v-if="item.dot && item.dot.shape && item.dot.shape !== 'circle'"
-                data-testid="legend-dot"
-                :d="
-                  dotShapePath(item.dot.shape, item.x + 6, item.y, item.dot.r)
-                "
-                :fill="item.dot.fill"
-                :fill-opacity="item.dot.opacity"
-                :stroke="item.dot.stroke"
-              />
-              <circle
-                v-else-if="item.dot"
-                data-testid="legend-dot"
-                :cx="item.x + 6"
-                :cy="item.y"
-                :r="item.dot.r"
-                :fill="item.dot.fill"
-                :fill-opacity="item.dot.opacity"
-                :stroke="item.dot.stroke"
-              />
-            </template>
-            <!-- color scale: title, min, ramp, max -->
-            <ChartColorScaleLegend
-              v-else-if="item.scale"
-              :layout="item.scale"
-              :x="item.x"
-              :y="item.y"
-              :fill="`url(#${gradientId}-ramp)`"
-              :font-size="legendResolved.fontSize"
-              :text-fill="legendResolved.fill"
-              :font-weight="legendResolved.fontWeight"
-            />
-            <!-- area and section indicator: filled swatch -->
-            <rect
-              v-else
-              :x="item.x"
-              :y="item.y - 4"
-              width="12"
-              height="8"
-              :fill="item.color"
-              :fill-opacity="item.fillOpacity"
-              :stroke="item.color"
-              stroke-width="1.5"
-            />
-            <text
-              v-if="!item.scale"
-              :x="item.x + 18"
-              :y="item.y + 4"
-              :font-size="legendResolved.fontSize"
-              :fill="legendResolved.fill"
-              :font-weight="legendResolved.fontWeight"
-              :text-decoration="
-                legendItemHidden(item) ? 'line-through' : undefined
-              "
-            >
-              {{ item.label }}
-            </text>
-          </g>
-        </g>
+        <ChartInlineLegend
+          v-if="positionedLegendItems.length > 0"
+          :items="positionedLegendItems"
+          :is-hidden="isHidden"
+          :hoverable="legendHitTargets"
+          :label-style="legendResolved"
+          :ramp-fill="`url(#${gradientId}-ramp)`"
+          @hover="setHighlight"
+          @click="(label) => emit('legendClick', label)"
+        />
         <!-- axes -->
         <line
           v-if="showsYAxis && !yLabelsAbove"
