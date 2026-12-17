@@ -1,16 +1,16 @@
 import { test, expect, type Locator } from "@playwright/test";
 import { scrollIntoSettledView } from "../_shared/e2e.testUtils.js";
 
-/** Each panel's plot, measured from its x axis line. */
+/** Each panel's plot, measured between its first and last x tick labels. */
 function plots(facets: Locator) {
   return facets.locator(".line-chart-wrapper").evaluateAll((charts) =>
     charts.map((chart) => {
-      const axis = chart
-        .querySelector('[data-testid="x-axis-line"]')!
-        .getBoundingClientRect();
+      const xTicks = [...chart.querySelectorAll('[data-testid="x-tick"]')].map(
+        (tick) => tick.getBoundingClientRect(),
+      );
       return {
         top: Math.round(chart.getBoundingClientRect().top),
-        width: axis.width,
+        width: xTicks[xTicks.length - 1].right - xTicks[0].left,
         yTicks: chart.querySelectorAll('[data-testid="y-tick"]').length,
       };
     }),

@@ -810,6 +810,44 @@ every grid on the chart; a field on the axis prop wins.
   </template>
 </ComponentDemo>
 
+### Tick labels above the grid lines
+
+`y-tick-label-position="above"` sets each y tick label on its grid line
+instead of beside the axis, and drops the axis line. The labels take only
+their own width from the plot, which suits small charts and
+[facets](./chart-facets). Turn on `y-grid` with it, so the labels have lines
+to sit on. To use it on every line chart, set `yTickLabelPosition` in
+[`provideChartDefaults`](#defaults-for-every-chart).
+
+<ComponentDemo>
+  <LineChart
+    title="Weekly cases"
+    :data="[120, 340, 810, 1450, 1890, 1620, 1040, 560, 280]"
+    y-tick-label-position="above"
+    :y-min="0"
+    :y-max="2000"
+    :height="200"
+    data-testid="labels-above"
+    y-grid
+  />
+
+<template #code>
+
+```vue
+<LineChart
+  title="Weekly cases"
+  :data="cases"
+  y-tick-label-position="above"
+  :y-min="0"
+  :y-max="2000"
+  :height="200"
+  y-grid
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ## Titles and text
 
 ### Title
@@ -977,7 +1015,8 @@ provideChartDefaults({
 ```
 
 The defaults are `tooltipTrigger`, `titleStyle`, `subtitleStyle`,
-`noteStyle`, `axisLabelStyle`, `tickLabelStyle` and `legendStyle`. Pass a
+`noteStyle`, `axisLabelStyle`, `tickLabelStyle`, `legendStyle` and, for
+`LineChart` only, `yTickLabelPosition`. Pass a
 ref or a getter to change them after setup. A nested call layers over the defaults above it, and a chart
 opts out of a provided trigger with `tooltip-trigger="none"`.
 
