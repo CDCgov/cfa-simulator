@@ -34,13 +34,15 @@ test("compact controls share one height and center line in a row", async ({
       return { top, height };
     }),
   );
-  expect(boxes).toHaveLength(3);
+  expect(boxes).toHaveLength(4);
   for (const box of boxes) {
     expect(box.height).toBe(28);
     expect(box.top).toBe(boxes[0].top);
   }
   const textCenters = await row
-    .locator("label, button[aria-pressed], button[role=radio]")
+    .locator(
+      "label, button[aria-pressed], button[role=radio], [role=combobox] > span:first-child",
+    )
     .evaluateAll((elements) =>
       elements.map((element) => {
         const range = document.createRange();

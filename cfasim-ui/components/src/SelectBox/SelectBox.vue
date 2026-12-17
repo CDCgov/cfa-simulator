@@ -32,6 +32,7 @@ import ArrowDownSvg from "@material-symbols/svg-400/outlined/keyboard_arrow_down
 import SvgIcon from "../_internal/SvgIcon.vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import { useField, type FieldProps } from "../_internal/field";
+import "../_internal/compact.css";
 import "../_internal/input.css";
 import "../_internal/listbox.css";
 
@@ -63,6 +64,11 @@ interface Props extends FieldProps {
    * deleting the text restores the selected label on close.
    */
   required?: boolean;
+  /**
+   * A smaller field with text one size down, for a toolbar or chart header.
+   * The open menu keeps its size.
+   */
+  compact?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -133,7 +139,7 @@ function clear() {
 </script>
 
 <template>
-  <div class="select-box">
+  <div :class="['select-box', { 'cfasim-compact': compact }]">
     <FieldLabel
       class="select-label"
       :label="label"
@@ -339,6 +345,17 @@ function clear() {
 
 .select-input::placeholder {
   color: var(--color-text-secondary);
+}
+
+.cfasim-compact .select-label,
+.cfasim-compact .select-trigger,
+.cfasim-compact .select-anchor {
+  font-size: var(--compact-font-size);
+}
+
+.cfasim-compact .select-trigger,
+.cfasim-compact .select-anchor {
+  height: var(--compact-height);
 }
 
 .select-icon-button,

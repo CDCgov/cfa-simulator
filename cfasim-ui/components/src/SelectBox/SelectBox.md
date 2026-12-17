@@ -333,6 +333,56 @@ back when the field closes.
   </template>
 </ComponentDemo>
 
+### Compact
+
+`compact` makes a smaller field, the same height and text size as the other
+compact controls; see [`ToggleGroup`](./toggle-group#compact) for them in a row.
+The open menu keeps its size.
+
+<ComponentDemo>
+  <div data-testid="select-compact" style="display: flex; flex-wrap: wrap; align-items: center; gap: 1rem">
+    <SelectBox
+      v-model="interval"
+      compact
+      aria-label="Compact interval"
+      :options="[
+        { value: 'daily', label: 'Daily' },
+        { value: 'weekly', label: 'Weekly' },
+      ]"
+    />
+    <SelectBox
+      v-model="interval"
+      compact
+      autocomplete
+      aria-label="Compact interval search"
+      :options="[
+        { value: 'daily', label: 'Daily' },
+        { value: 'weekly', label: 'Weekly' },
+      ]"
+    />
+  </div>
+
+<template #code>
+
+```vue
+<SelectBox
+  v-model="interval"
+  compact
+  aria-label="Interval"
+  :options="options"
+/>
+<SelectBox
+  v-model="interval"
+  compact
+  autocomplete
+  aria-label="Interval"
+  :options="options"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ## Accessibility
 
 In the default mode the field is a reka-ui Select; with `autocomplete` it's a
