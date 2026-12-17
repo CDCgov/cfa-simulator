@@ -233,6 +233,12 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     );
   }
 
+  const escapes = new WeakSet<Event>();
+  /** Whether `event` is an Escape press that collapsed this chart. */
+  function closedByEscape(event: Event): boolean {
+    return escapes.has(event);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || !isFullscreen.value) return;
     if (skipEscape(e)) {
@@ -240,6 +246,7 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
       setTimeout(() => (escapeSkipped = false));
       return;
     }
+    escapes.add(e);
     setExpanded(false);
   }
 
@@ -412,5 +419,6 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     exportSize,
     fullscreenStyle,
     host,
+    closedByEscape,
   };
 }

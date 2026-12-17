@@ -529,7 +529,10 @@ watch(
    chart. In fullscreen the toolbar is always visible, so no rule is
    needed there. */
 .chart-wrapper:hover .chart-menu-button,
-.chart-wrapper:focus-within .chart-menu-button {
+.chart-wrapper:focus-within .chart-menu-button,
+.chart-facets:is(:hover, :focus-within)
+  > .chart-menu-trigger-area
+  .chart-menu-button {
   opacity: 1;
 }
 
@@ -573,7 +576,7 @@ watch(
 /* Expanded at a set size: mark the box an export captures. An outline, so
    it is on the page only, not in the exported image. */
 .is-export-sized > svg,
-.is-export-sized > .heatmap-frame {
+.is-export-sized > :is(.heatmap-frame, .chart-facets-frame) {
   outline: 1px dashed var(--color-border, #d1d5db);
 }
 

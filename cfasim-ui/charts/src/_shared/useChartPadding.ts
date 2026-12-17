@@ -97,6 +97,24 @@ export function headerLayout(header: {
   };
 }
 
+/** `text` wrapped to `width`, measured in the font it draws in. */
+export function wrapStyledText(
+  text: string | undefined,
+  options: {
+    width: number;
+    fontSize: number;
+    fontWeight: number | string;
+    fontFamily: string;
+  },
+): string[] {
+  if (!text) return [];
+  const { width, fontSize, fontWeight, fontFamily } = options;
+  const font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+  return wrapText(text, width, (line) =>
+    textWidthOrEstimate(line, font, fontSize),
+  );
+}
+
 /** The x and `text-anchor` that align text against the plot bounds. */
 export function alignedText(
   align: TitleStyle["align"],
@@ -356,26 +374,23 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     return innerW.value - scrolledOut;
   });
 
-  /** `text` wrapped to the plot width in view, in the font it draws in. */
-  function wrappedLines(
-    text: string | undefined,
-    style: TitleStyle | undefined,
-    defaults: { fontSize: number; fontWeight: number },
-  ): string[] {
-    if (!text) return [];
-    const fontSize = style?.fontSize ?? defaults.fontSize;
-    const fontWeight = style?.fontWeight ?? defaults.fontWeight;
-    const font = `${fontWeight} ${fontSize}px ${opts.fontFamily?.() ?? "sans-serif"}`;
-    return wrapText(text, textWidth.value, (line) =>
-      textWidthOrEstimate(line, font, fontSize),
-    );
-  }
-
+  const wrapOptions = () => ({
+    width: textWidth.value,
+    fontFamily: opts.fontFamily?.() ?? "sans-serif",
+  });
   const subtitleLines = computed(() =>
-    wrappedLines(opts.subtitle?.(), opts.subtitleStyle?.(), SUBTITLE_DEFAULTS),
+    wrapStyledText(opts.subtitle?.(), {
+      ...SUBTITLE_DEFAULTS,
+      ...opts.subtitleStyle?.(),
+      ...wrapOptions(),
+    }),
   );
   const noteLines = computed(() =>
-    wrappedLines(opts.note?.(), opts.noteStyle?.(), NOTE_DEFAULTS),
+    wrapStyledText(opts.note?.(), {
+      ...NOTE_DEFAULTS,
+      ...opts.noteStyle?.(),
+      ...wrapOptions(),
+    }),
   );
 
   // Height of the title and subtitle in px. `\n` in the title creates

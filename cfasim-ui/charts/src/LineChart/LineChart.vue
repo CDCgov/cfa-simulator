@@ -448,7 +448,7 @@ export interface LineChartProps extends ChartCommonProps {
 
 const props = withDefaults(defineProps<LineChartProps>(), {
   lineOpacity: 1,
-  menu: true,
+  menu: undefined,
   tooltipClamp: "window",
   tooltipKeyboardLabel: "Data points",
   yScaleType: "linear",
@@ -475,8 +475,11 @@ const {
 /** Set when the chart is a panel of a `ChartFacets`. */
 const facetPanel = useFacetPanel();
 const facetGroup = facetPanel?.group;
-/** In its place among the other panels, rather than expanded out of it. */
-const isFacet = computed(() => !!facetPanel && !isFullscreen.value);
+/** In its place among the other panels, not expanded or exported alone. */
+const isFacet = computed(
+  () => !!facetPanel && !isFullscreen.value && !partVisibility.exporting.value,
+);
+const menuShown = computed(() => props.menu ?? !facetGroup?.hasMenu.value);
 const showsYAxis = computed(() => !isFacet.value || facetPanel!.showsYAxis());
 /** Whether the facets share one legend, and the state behind it. */
 const sharesLegend = () => !!facetGroup?.sharesLegend.value;
@@ -669,7 +672,10 @@ const seriesPointColors = computed(() =>
 );
 
 // `showTitle` and `showLegend` can keep either off the chart on the page.
-const partVisibility = useChartPartVisibility();
+const partVisibility = useChartPartVisibility({
+  // A panel's saved image has the y axis and legend it leaves to the group.
+  redrawsForExport: () => isFacet.value,
+});
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
@@ -2311,7 +2317,7 @@ const maxMarkerLabelHeight = computed(() => {
  */
 const markerLabelRight = computed(() => {
   const plotRight = padding.value.left + innerW.value;
-  if (!props.menu || menuItems.value.length === 0 || isFullscreen.value) {
+  if (!menuShown.value || menuItems.value.length === 0 || isFullscreen.value) {
     return plotRight;
   }
   const rowTop =
@@ -2380,9 +2386,10 @@ const {
   fullscreenStyle,
   fullscreenHost,
   exitFullscreen,
+  usedEscape,
 } = useChartFoundation({
   width: () => props.width,
-  height: () => props.height,
+  height: () => facetGroup?.panelHeight.value ?? props.height,
   title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   subtitle: () => shownSubtitle.value,
@@ -2437,6 +2444,17 @@ facetGroup?.register({
   yAxisWidth: () => yTickLabels.leftPadding.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
   headerLeft: () => headerLeftX.value,
+  bottomSlack: () => {
+    const isFilled =
+      props.xLabel ||
+      shownNote.value ||
+      props.areaSections?.length ||
+      (props.legendPosition === "bottom" && inlineLegendItems.value.length > 0);
+    return isFilled ? 0 : FACET_BOTTOM_SLACK;
+  },
+  label: () => props.title ?? props.ariaLabel,
+  csv: toCsv,
+  usesEscape: (event) => isFullscreen.value || usedEscape(event),
   legend: {
     items: () => allLegendItems.value.filter(isFacetLegendItem),
     labelStyle: () => legendResolved.value,
@@ -2478,6 +2496,8 @@ const legendToggleItems = computed(() =>
 );
 
 const MARKER_LABEL_FONT_SIZE = 12;
+/** What the bottom padding leaves blank under x tick labels alone. */
+const FACET_BOTTOM_SLACK = 10;
 /** The menu trigger's corner of the chart: its 28px button and inset. */
 const MENU_CORNER = { width: 44, height: 40 };
 /** The zoom reset button, which sits beside the trigger. */
@@ -3078,8 +3098,8 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
       <!-- Rendered while expanded even with `menu` off, with nothing but
       the ✕ close button: the way back when `fullscreen` expanded it. -->
       <ChartMenu
-        v-if="menu || isFullscreen"
-        :items="menu ? menuItems : []"
+        v-if="menuShown || isFullscreen"
+        :items="menuShown ? menuItems : []"
         :is-fullscreen="isFullscreen"
         :status="menuAnnouncement"
         @close="exitFullscreen"
@@ -3627,7 +3647,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         v-if="isZoomed"
         reset-only
         :position="
-          menu && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
+          menuShown && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
         "
         :is-fullscreen="isFullscreen"
         @reset="resetZoom"
