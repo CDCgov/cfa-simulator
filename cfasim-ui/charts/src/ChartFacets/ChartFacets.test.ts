@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
+import BarChart from "../BarChart/BarChart.vue";
 import ChartFacets from "./ChartFacets.vue";
 import type { ChartMenuItemKey } from "../_shared/chartProps.js";
 import LineChart, { type LineChartProps } from "../LineChart/LineChart.vue";
@@ -182,5 +183,79 @@ describe("ChartFacets", () => {
       '"Under 5, urban",1,2,',
       "2,0,4,3",
     ]);
+  });
+
+  it("shares horizontal bars' value range, and their category labels only where they match", async () => {
+    const mountBars = async (categories: string[][]) => {
+      const wrapper = mount(ChartFacets, {
+        props: { facets: [10, 40], columns: 2 },
+        slots: {
+          default: ({ facet, index }: { facet: unknown; index: number }) =>
+            h(BarChart, {
+              orientation: "horizontal",
+              width: 300,
+              height: 200,
+              y: [facet as number, 5],
+              categories: categories[index],
+              valueTicks: [0, 40],
+            }),
+        },
+      });
+      await nextTick();
+      return wrapper.findAllComponents(BarChart).map((chart) => {
+        const texts = (id: string) =>
+          chart.findAll(`[data-testid="${id}"]`).map((tick) => tick.text());
+        return { values: texts("value-tick"), labels: texts("category-tick") };
+      });
+    };
+    const values = ["0", "40"];
+    expect(
+      await mountBars([
+        ["A", "B"],
+        ["A", "B"],
+      ]),
+    ).toEqual([
+      { values, labels: ["A", "B"] },
+      { values, labels: [] },
+    ]);
+    expect(
+      await mountBars([
+        ["A", "B"],
+        ["A", "C"],
+      ]),
+    ).toEqual([
+      { values, labels: ["A", "B"] },
+      { values, labels: ["A", "C"] },
+    ]);
+  });
+
+  it("puts bars and lines on one range, with one legend", async () => {
+    const wrapper = mount(ChartFacets, {
+      props: { facets: ["bar", "line"], columns: 2 },
+      slots: {
+        default: ({ facet }: { facet: unknown }) =>
+          facet === "bar"
+            ? h(BarChart, {
+                width: 300,
+                series: [{ y: [5, 10], legend: "Cases" }],
+                valueTicks: [0, 50],
+                legendToggle: true,
+              })
+            : h(LineChart, {
+                width: 300,
+                series: [{ y: [0, 50], legend: "Cases" }],
+              }),
+      },
+    });
+    await nextTick();
+    const bar = wrapper.findComponent(BarChart);
+    expect(
+      bar.findAll('[data-testid="value-tick"]').map((tick) => tick.text()),
+    ).toEqual(["0", "50"]);
+    const toggles = wrapper.findAll(".chart-legend-toggle");
+    expect(toggles).toHaveLength(1);
+    await toggles[0].trigger("click");
+    expect(wrapper.findAll('[data-testid="bar"]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-testid="line"]')).toHaveLength(0);
   });
 });

@@ -76,6 +76,19 @@ const viewOptions = [
   { value: "facets", label: "Facets" },
   { value: "overlay", label: "Overlay" },
 ];
+
+const months = ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+const admissions = [
+  { region: "North", last: [12, 25, 58, 71, 40, 18], current: [15, 34, 82, 64, 31, 14] },
+  { region: "South", last: [8, 14, 30, 46, 33, 15], current: [7, 19, 51, 42, 25, 10] },
+  { region: "East", last: [10, 21, 44, 60, 37, 16], current: [13, 29, 61, 55, 26, 12] },
+];
+const vaccines = ["Measles", "Polio", "Pertussis", "Varicella"];
+const coverage = [
+  { region: "North", percent: [94, 93, 91, 88] },
+  { region: "South", percent: [89, 90, 86, 81] },
+  { region: "East", percent: [96, 95, 93, 92] },
+];
 </script>
 
 <style scoped>
@@ -97,7 +110,8 @@ const viewOptions = [
 Small multiples: one chart per facet (age group, region, scenario) on shared
 axes, so the panels can be compared at a glance. `ChartFacets` lays the panels
 out and works out the shared ranges. What goes in each panel is an ordinary
-[`LineChart`](./line-chart), with all of its props.
+[`LineChart`](./line-chart) or [`BarChart`](./bar-chart), with all of its
+props.
 
 ## Examples
 
@@ -389,6 +403,117 @@ An overlay tells its lines apart by color alone unless you give each series a
 `dash` as well. It also runs out of room sooner: with several series in every
 facet, or more than about six groups, facets stay readable for longer.
 
+### Bar charts
+
+`BarChart` panels share their axes, legend and zoom in the same way.
+
+<ComponentDemo>
+  <ChartFacets
+    :facets="admissions"
+    title="Admissions peaked earlier this season"
+    subtitle="Hospital admissions per 100,000 people"
+    note="Made-up data."
+    data-testid="facets-bars"
+  >
+    <template #default="{ facet }">
+      <BarChart
+        :title="facet.region"
+        :categories="months"
+        :series="[
+          { y: facet.last, legend: 'Last season', color: '#adb5bd' },
+          { y: facet.current, legend: 'This season', color: '#1098ad' },
+        ]"
+        :height="200"
+        y-tick-label-position="above"
+        legend-toggle
+        tooltip-trigger="hover"
+      />
+    </template>
+  </ChartFacets>
+
+<template #code>
+
+```vue
+<ChartFacets
+  :facets="regions"
+  title="Admissions peaked earlier this season"
+  subtitle="Hospital admissions per 100,000 people"
+>
+  <template #default="{ facet }">
+    <BarChart
+      :title="facet.region"
+      :categories="months"
+      :series="[
+        { y: facet.last, legend: 'Last season', color: '#adb5bd' },
+        { y: facet.current, legend: 'This season', color: '#1098ad' },
+      ]"
+      y-tick-label-position="above"
+      legend-toggle
+      tooltip-trigger="hover"
+    />
+  </template>
+</ChartFacets>
+```
+
+  </template>
+</ComponentDemo>
+
+Horizontal bars have their values on the x axis, so `shared-x` covers the
+values, and the categories are labeled on the first panel of each row. Give
+every panel the same `categories` in the same order: when they differ, each
+panel labels its own.
+
+<ComponentDemo>
+  <ChartFacets
+    :facets="coverage"
+    title="Vaccination coverage by region"
+    subtitle="Percent of children vaccinated by age 2"
+    note="Made-up data."
+    data-testid="facets-bars-horizontal"
+  >
+    <template #default="{ facet }">
+      <BarChart
+        :title="facet.region"
+        orientation="horizontal"
+        :categories="vaccines"
+        :y="facet.percent"
+        :value-max="100"
+        :value-ticks="50"
+        category-align="start"
+        :chart-padding="{ right: 8 }"
+        bar-labels
+        :height="180"
+      />
+    </template>
+  </ChartFacets>
+
+<template #code>
+
+```vue
+<ChartFacets
+  :facets="regions"
+  title="Vaccination coverage by region"
+  subtitle="Percent of children vaccinated by age 2"
+>
+  <template #default="{ facet }">
+    <BarChart
+      :title="facet.region"
+      orientation="horizontal"
+      :categories="vaccines"
+      :y="facet.percent"
+      :value-max="100"
+      :value-ticks="50"
+      category-align="start"
+      :chart-padding="{ right: 8 }"
+      bar-labels
+    />
+  </template>
+</ChartFacets>
+```
+
+  </template>
+</ComponentDemo>
+
 ### Rows and panel width
 
 The panels share one row while each has at least `min-panel-width` pixels
@@ -453,10 +578,11 @@ for the x axis.
 
 ## Notes
 
-- `LineChart` is the only chart that reads the shared axes so far. Other
-  charts are laid out in the panels and keep their axes to themselves.
-- A shared range covers every panel's data, `x-min` / `x-max` and `y-min` /
-  `y-max`. Hiding a series from one panel's legend refits all of them.
+- `LineChart` and `BarChart` read the shared axes. Other charts are laid out
+  in the panels and keep their axes to themselves.
+- A shared range covers every panel's data, and the limits set on the charts
+  (`y-min`, `value-max`). Categories are not merged: each panel draws the ones
+  it is given. Hiding a series from one panel's legend refits all of them.
 - With [`zoom`](./line-chart#zoom) on the charts, zooming one panel zooms
   every panel along the axes they share.
 

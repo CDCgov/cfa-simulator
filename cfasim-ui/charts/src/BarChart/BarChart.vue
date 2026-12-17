@@ -45,7 +45,12 @@ import {
   useLegendToggle,
   useLegendHighlight,
   positionLegendItems,
-  INLINE_LEGEND_ROW_HEIGHT,
+  ChartInlineLegend,
+  type InlineLegendItem,
+  isFacetLegendItem,
+  useFacetMember,
+  useFacetZoom,
+  FACET_BOTTOM_SLACK,
   pickContrastColor,
   parseDate,
   isAllDates,
@@ -486,7 +491,7 @@ const props = withDefaults(defineProps<BarChartProps>(), {
   layout: "grouped",
   barPadding: 0.2,
   groupGap: 1,
-  menu: true,
+  menu: undefined,
   tooltipClamp: "window",
   valueGrid: true,
   valueScaleType: "linear",
@@ -509,6 +514,15 @@ const {
   chartTooltipTrigger,
   chartYTickLabelPosition,
 } = useChartCommon(props);
+
+const facet = useFacetMember(
+  () => isFullscreen.value || partVisibility.exporting.value,
+);
+const { group: facetGroup, isFacet, showsYAxis } = facet;
+const menuShown = computed(() => props.menu ?? !facetGroup?.hasMenu.value);
+const shownYLabel = computed(() =>
+  showsYAxis.value ? props.yLabel : undefined,
+);
 
 const valueGridStyle = computed(() =>
   resolveGridStyle(props.valueGrid, props.gridStyle),
@@ -683,7 +697,10 @@ watch(
 );
 
 // `showTitle` and `showLegend` can keep either off the chart on the page.
-const partVisibility = useChartPartVisibility();
+const partVisibility = useChartPartVisibility({
+  // A panel's saved image has the y axis and legend it leaves to the group.
+  redrawsForExport: () => isFacet.value,
+});
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
@@ -704,9 +721,12 @@ const {
   isHidden,
   toggle: toggleLegend,
   isolate: isolateLegend,
+  hiddenLabels,
+  setHidden,
 } = useLegendToggle({
   hidden: () => props.hiddenSeries,
   legendShown: () => legendShown.value,
+  state: facet.hiddenLabels,
   onUpdate: (hidden) => emit("update:hiddenSeries", hidden),
 });
 
@@ -721,6 +741,7 @@ const {
   toggle: () => props.legendToggle,
   isHidden,
   seriesLabel: (i) => allSeries.value[i]?.legend,
+  state: facet.highlightedLabel,
   onChange: (label) => emit("legendHover", label),
 });
 
@@ -811,16 +832,19 @@ const categoryDatesMs = computed<number[] | null>(() => {
 
 const isVertical = computed(() => props.orientation === "vertical");
 
+// The page's axes the bars' positions and their values run along.
+const positionAxis = () => (isVertical.value ? "x" : "y");
+const valueAxisName = () => (isVertical.value ? "y" : "x");
+
 /** Brushed category window (inclusive indices); null shows every category. */
-const zoomRange = ref<{ start: number; end: number } | null>(null);
+const zoomRange = useFacetZoom(() => facet.zoomWindow(positionAxis()));
 /** Brushed value window from a box zoom; null rescales to the visible bars. */
-const zoomValue = ref<{ min: number; max: number } | null>(null);
-
+const zoomValue = useFacetZoom(() => facet.zoomWindow(valueAxisName()));
 /** Brushed x window on a continuous axis; null shows the full extent. */
-const zoomX = ref<{ min: number; max: number } | null>(null);
+const zoomX = useFacetZoom(() => facet.zoomWindow(positionAxis()));
 
-/** Full continuous x extent: every bar's span and standalone interval. */
-const xFullDomain = computed(() => {
+/** Continuous x extent of every bar's span and standalone interval here. */
+const ownXDomain = computed(() => {
   const c = continuous.value;
   let min = Infinity;
   let max = -Infinity;
@@ -833,8 +857,16 @@ const xFullDomain = computed(() => {
       if (iv.x > max) max = iv.x;
     }
   }
-  if (!isFinite(min)) return { min: 0, max: 1 };
+  if (!isFinite(min)) return null;
   return max > min ? { min, max } : { min: min - 0.5, max: max + 0.5 };
+});
+
+/** Full continuous x extent: the facets' shared one, else this chart's. */
+const xFullDomain = computed(() => {
+  const shared = isVertical.value
+    ? facetGroup?.xExtent.value
+    : facetGroup?.yExtent.value;
+  return shared ?? ownXDomain.value ?? { min: 0, max: 1 };
 });
 
 /** Visible continuous x range: the zoom window clamped to the full extent. */
@@ -862,8 +894,8 @@ const visibleRange = computed(() => {
   }
   const z = props.zoom ? zoomRange.value : null;
   if (!z) return full;
-  const start = Math.max(full.start, z.start);
-  const end = Math.min(full.end, z.end);
+  const start = Math.max(full.start, z.min);
+  const end = Math.min(full.end, z.max);
   return end >= start ? { start, end } : full;
 });
 
@@ -948,8 +980,8 @@ function onZoomSelect(box: BrushBox) {
   // Every slot the brush touches; ceil - 1 keeps a brush that ends exactly
   // on a slot boundary from pulling in the next category.
   zoomRange.value = {
-    start: clamp(start + Math.floor((loPx - base) / slot)),
-    end: clamp(start + Math.ceil((hiPx - base) / slot) - 1),
+    min: clamp(start + Math.floor((loPx - base) / slot)),
+    max: clamp(start + Math.ceil((hiPx - base) / slot) - 1),
   };
 }
 
@@ -1117,8 +1149,8 @@ function dataValueExtent(
       }
     }
   }
-  if (!isFinite(min)) min = 0;
-  if (!isFinite(max)) max = 0;
+  const isEmpty = !isFinite(min);
+  if (isEmpty) min = max = 0;
   if (boxOnly.value) {
     ({ min, max } = padBoxExtent(min, max, props.valueScaleType));
   }
@@ -1143,25 +1175,36 @@ function dataValueExtent(
     min: clamped.min,
     max: clamped.max,
     range: clamped.max - clamped.min || 1,
+    isEmpty,
   };
 }
 
-const fullValueExtent = computed(() =>
+function withRange({ min, max }: { min: number; max: number }) {
+  return { min, max, range: max - min || 1 };
+}
+
+const ownValueExtent = computed(() =>
   dataValueExtent(
     0,
     categoryCount.value - 1,
-    continuous.value
-      ? xFullDomain.value
-      : { min: -0.5, max: categoryCount.value - 0.5 },
+    (continuous.value && ownXDomain.value) || {
+      min: -0.5,
+      max: categoryCount.value - 0.5,
+    },
   ),
 );
 
-/**
- * Visible value extent: a box zoom's window, else the extent of the
- * visible categories (so the axis rescales while zoomed along them).
- */
-/** Value extent of the visible categories' data. */
-const visibleValueExtent = computed(() => {
+/** The facets' shared range along the value axis, when they have one. */
+const sharedValueExtent = computed(() =>
+  isVertical.value ? facetGroup?.yExtent.value : facetGroup?.xExtent.value,
+);
+
+const fullValueExtent = computed(() =>
+  withRange(sharedValueExtent.value ?? ownValueExtent.value),
+);
+
+/** Value extent of this chart's data in the visible categories. */
+const ownVisibleValueExtent = computed(() => {
   const { start, end } = visibleRange.value;
   return dataValueExtent(
     start,
@@ -1170,11 +1213,21 @@ const visibleValueExtent = computed(() => {
   );
 });
 
-const valueExtent = computed(() => {
-  const w = valueWindow.value;
-  if (w) return { min: w.min, max: w.max, range: w.max - w.min || 1 };
-  return visibleValueExtent.value;
+const visibleValueExtent = computed(() => {
+  // The facets rescale y to a zoomed x, and keep x as it is.
+  const shared = isVertical.value
+    ? facetGroup?.visibleYExtent.value
+    : facetGroup?.xExtent.value;
+  return withRange(shared ?? ownVisibleValueExtent.value);
 });
+
+/**
+ * Visible value extent: a box zoom's window, else the extent of the
+ * visible categories (so the axis rescales while zoomed along them).
+ */
+const valueExtent = computed(() =>
+  valueWindow.value ? withRange(valueWindow.value) : visibleValueExtent.value,
+);
 
 /**
  * Plot edges the zoom window does not cut through: the category edges
@@ -1971,19 +2024,7 @@ const categoryTickItems = computed<CategoryTickItem[]>(() => {
   return out;
 });
 
-interface InlineLegendItem {
-  label: string;
-  color: string;
-  kind: "bar" | "line";
-  /** Box series only: the box's fill opacity, under a solid outline. */
-  boxFillOpacity?: number;
-  dash?: string;
-  /** Summary lines only: false for a dots-only (zero-width) line. */
-  line?: boolean;
-  dot?: { r: number; opacity: number; shape?: DotShape };
-}
-
-const inlineLegendItems = computed<InlineLegendItem[]>(() => {
+const allLegendItems = computed<InlineLegendItem[]>(() => {
   const items: InlineLegendItem[] = [];
   if (!legendShown.value) return items;
   allSeries.value.forEach((s, i) => {
@@ -1991,8 +2032,8 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
     items.push({
       label: s.legend,
       color: s.color ?? defaultColor(i),
-      kind: "bar",
-      boxFillOpacity: s.box ? (s.opacity ?? BOX_FILL_OPACITY) : undefined,
+      type: "bar",
+      fillOpacity: s.box ? (s.opacity ?? BOX_FILL_OPACITY) : undefined,
     });
   });
   summaryLinesStyled.value.forEach((line) => {
@@ -2000,7 +2041,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
     items.push({
       label: line.legend,
       color: line.color,
-      kind: "line",
+      type: "series",
       dash: line.legendDash,
       line: line.strokeWidth > 0,
       dot: line.dots
@@ -2009,6 +2050,7 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
               uniformPoint(line.dotRadius) ?? line.strokeWidth + 1,
               LEGEND_DOT_MAX_RADIUS,
             ),
+            fill: line.color,
             opacity: line.opacity,
             shape: line.dotShape,
           }
@@ -2017,6 +2059,10 @@ const inlineLegendItems = computed<InlineLegendItem[]>(() => {
   });
   return items;
 });
+
+const inlineLegendItems = computed(() =>
+  facet.legendItems(allLegendItems.value),
+);
 
 const inlineLegendLabels = computed(() =>
   inlineLegendItems.value.map((item) => item.label),
@@ -2148,7 +2194,8 @@ const categoryLabelExtraLeft = computed(() => {
 const effectiveChartPadding = computed<ChartPadding | undefined>(() => {
   const extraTop =
     (hasHeaders.value ? HEADER_ROW_HEIGHT : 0) + yTickLabels.topRoom.value;
-  const extraLeft = categoryLabelExtraLeft.value;
+  // In a facet, the group's y axis width has this in it.
+  const extraLeft = isFacet.value ? 0 : categoryLabelExtraLeft.value;
   if (!extraTop && !extraLeft) return props.chartPadding;
   const base = resolvePadding(props.chartPadding);
   return { ...base, top: base.top + extraTop, left: base.left + extraLeft };
@@ -2161,6 +2208,7 @@ const {
   width,
   height,
   padding,
+  verticalPadding,
   legendY,
   footerHeight,
   subtitleLines,
@@ -2189,9 +2237,10 @@ const {
   fullscreenStyle,
   fullscreenHost,
   exitFullscreen,
+  usedEscape,
 } = useChartFoundation({
   width: () => props.width,
-  height: () => props.height,
+  height: () => facetGroup?.panelHeight.value ?? props.height,
   title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   subtitle: () => shownSubtitle.value,
@@ -2200,7 +2249,7 @@ const {
   noteStyle: () => chartNoteStyle.value,
   fontFamily: () => chartFontFamily.value,
   xLabel: () => props.xLabel,
-  yLabel: () => props.yLabel,
+  yLabel: () => shownYLabel.value,
   debounce: () => props.debounce,
   menu: () => props.menu,
   tooltipTrigger: () => chartTooltipTrigger.value,
@@ -2217,7 +2266,8 @@ const {
   },
   prepareExport: partVisibility.showForExport,
   chartPadding: () => effectiveChartPadding.value,
-  leftPadding: () => yTickLabels.leftPadding.value,
+  leftPadding: () => facet.leftPadding(() => yTickLabels.leftPadding.value),
+  minVerticalPadding: facet.minVerticalPadding,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
   legendLayout: () => props.legendLayout,
@@ -2244,11 +2294,68 @@ const {
  * edge so the whole header column lines up; otherwise they sit at the
  * plot's left edge, or that of y tick labels above their grid lines.
  */
-const headerLeftX = computed(() =>
-  props.categoryAlign === "start" && !isVertical.value
+const headerLeftX = computed(() => {
+  if (!showsYAxis.value) return padding.value.left;
+  return props.categoryAlign === "start" && !isVertical.value
     ? CATEGORY_LABEL_INSET
-    : padding.value.left - yTickLabels.lineInset.value,
+    : padding.value.left - yTickLabels.lineInset.value;
+});
+
+/** Where the x axis line and the y grid lines start. */
+const lineLeftX = computed(() =>
+  isVertical.value ? headerLeftX.value : padding.value.left,
 );
+
+facetGroup?.register({
+  xExtent: () => (isVertical.value ? positionExtent() : ownFacetValues()),
+  yExtent: () => (isVertical.value ? ownFacetValues() : positionExtent()),
+  visibleYExtent: () => {
+    const { isEmpty, ...extent } = ownVisibleValueExtent.value;
+    return isVertical.value && !isEmpty ? extent : null;
+  },
+  hasDateX: () => isVertical.value && xIsDate.value,
+  yAxisWidth: () =>
+    yTickLabels.leftPadding.value + categoryLabelExtraLeft.value,
+  verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
+  headerLeft: () => headerLeftX.value,
+  headerLeftLimit: () =>
+    isVertical.value ? CARTESIAN_LEFT_PADDING.withYLabel : headerLeftX.value,
+  yCategories: () =>
+    isVertical.value || continuous.value ? null : categoryLabels.value,
+  bottomSlack: () => {
+    const isFilled =
+      props.xLabel ||
+      shownNote.value ||
+      (props.legendPosition === "bottom" && inlineLegendItems.value.length > 0);
+    return isFilled ? 0 : FACET_BOTTOM_SLACK;
+  },
+  label: () => props.title ?? props.ariaLabel,
+  csv: toCsv,
+  usesEscape: (event) => isFullscreen.value || usedEscape(event),
+  legend: {
+    items: () => allLegendItems.value.filter(isFacetLegendItem),
+    labelStyle: () => legendResolved.value,
+    layout: () => props.legendLayout,
+    position: () => props.legendPosition,
+    toggle: () => props.legendToggle,
+    highlight: () => props.legendHighlight,
+    hiddenLabels: () => hiddenLabels.value,
+    setHidden,
+    setHighlight,
+    click: (label) => emit("legendClick", label),
+  },
+});
+
+/** This chart's part of the facets' range along its bars' positions. */
+function positionExtent() {
+  return continuous.value ? ownXDomain.value : null;
+}
+
+/** This chart's part of the facets' range along its value axis. */
+function ownFacetValues() {
+  const { isEmpty, min, max } = ownValueExtent.value;
+  return isEmpty ? null : { min, max };
+}
 
 /** A continuous-axis position as tooltip text. */
 function formatXTooltip(v: number): string {
@@ -2668,7 +2775,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       anchor: "start",
     });
   }
-  if (props.categoryHeader) {
+  if (props.categoryHeader && (isVertical.value || showsYAxis.value)) {
     const horizontal = !isVertical.value;
     const cat = categoryLabelLayout.value;
     out.push({
@@ -2699,8 +2806,8 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
       <!-- Rendered while expanded even with `menu` off, with nothing but
       the ✕ close button: the way back when `fullscreen` expanded it. -->
       <ChartMenu
-        v-if="menu || isFullscreen"
-        :items="menu ? menuItems : []"
+        v-if="menuShown || isFullscreen"
+        :items="menuShown ? menuItems : []"
         :is-fullscreen="isFullscreen"
         :status="menuAnnouncement"
         @close="exitFullscreen"
@@ -2768,84 +2875,18 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           {{ h.text }}
         </text>
         <!-- inline legend -->
-        <g v-if="positionedLegendItems.length > 0">
-          <g
-            v-for="(item, i) in positionedLegendItems"
-            :key="'ileg' + i"
-            :opacity="isHidden(item.label) ? 0.4 : undefined"
-            :class="{ 'legend-hoverable': legendHitTargets }"
-            @mouseenter="legendHitTargets && setHighlight(item.label)"
-            @mouseleave="legendHitTargets && setHighlight(null)"
-            @click="legendHitTargets && $emit('legendClick', item.label)"
-          >
-            <rect
-              v-if="legendHitTargets"
-              class="legend-hit"
-              :x="item.x - 4"
-              :y="item.y - INLINE_LEGEND_ROW_HEIGHT / 2"
-              :width="item.width + 8"
-              :height="INLINE_LEGEND_ROW_HEIGHT"
-              fill="transparent"
-            />
-            <rect
-              v-if="item.kind === 'bar'"
-              :x="item.x"
-              :y="item.y - 5"
-              width="12"
-              height="10"
-              :fill="item.color"
-              :fill-opacity="item.boxFillOpacity"
-              :stroke="
-                item.boxFillOpacity === undefined ? undefined : item.color
-              "
-            />
-            <template v-else>
-              <line
-                v-if="item.line"
-                :x1="item.x"
-                :y1="item.y"
-                :x2="item.x + 12"
-                :y2="item.y"
-                :stroke="item.color"
-                stroke-width="2"
-                :stroke-dasharray="item.dash"
-              />
-              <path
-                v-if="item.dot && item.dot.shape && item.dot.shape !== 'circle'"
-                data-testid="legend-dot"
-                :d="
-                  dotShapePath(item.dot.shape, item.x + 6, item.y, item.dot.r)
-                "
-                :fill="item.color"
-                :fill-opacity="item.dot.opacity"
-              />
-              <circle
-                v-else-if="item.dot"
-                data-testid="legend-dot"
-                :cx="item.x + 6"
-                :cy="item.y"
-                :r="item.dot.r"
-                :fill="item.color"
-                :fill-opacity="item.dot.opacity"
-              />
-            </template>
-            <text
-              :x="item.x + 18"
-              :y="item.y + 4"
-              :font-size="legendResolved.fontSize"
-              :fill="legendResolved.fill"
-              :font-weight="legendResolved.fontWeight"
-              :text-decoration="
-                isHidden(item.label) ? 'line-through' : undefined
-              "
-            >
-              {{ item.label }}
-            </text>
-          </g>
-        </g>
+        <ChartInlineLegend
+          v-if="positionedLegendItems.length > 0"
+          :items="positionedLegendItems"
+          :is-hidden="isHidden"
+          :hoverable="legendHitTargets"
+          :label-style="legendResolved"
+          @hover="setHighlight"
+          @click="(label) => emit('legendClick', label)"
+        />
         <!-- axes (the value axis line is suppressed when valueAxis is false) -->
         <line
-          v-if="!isVertical || (valueAxis && !yLabelsAbove)"
+          v-if="!isVertical || (valueAxis && showsYAxis && !yLabelsAbove)"
           :x1="snap(padding.left)"
           :y1="snap(padding.top)"
           :x2="snap(padding.left)"
@@ -2855,7 +2896,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         />
         <line
           v-if="isVertical || valueAxis"
-          :x1="snap(padding.left - yTickLabels.lineInset.value)"
+          :x1="snap(lineLeftX)"
           :y1="snap(padding.top + innerH)"
           :x2="snap(padding.left + innerW)"
           :y2="snap(padding.top + innerH)"
@@ -2866,11 +2907,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           v-if="valueGridStyle && valueAxis"
           :axis="isVertical ? 'y' : 'x'"
           :positions="valueTickItems.map((t) => t.pos)"
-          :start="
-            isVertical
-              ? padding.left - yTickLabels.lineInset.value
-              : padding.top
-          "
+          :start="isVertical ? lineLeftX : padding.top"
           :end="isVertical ? padding.left + innerW : padding.top + innerH"
           :grid-style="valueGridStyle"
         />
@@ -2888,7 +2925,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         <!-- value tick labels -->
         <template v-if="valueAxis && isVertical">
           <text
-            v-for="(tick, i) in valueTickItems"
+            v-for="(tick, i) in showsYAxis ? valueTickItems : []"
             :key="'vt' + i"
             data-testid="value-tick"
             v-bind="yTickLabels.labelAttrs(padding.left, tick.pos)"
@@ -2919,7 +2956,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         <ChartAxisLabels
           :x-label="xLabel"
           :x-label-align="xLabelAlign"
-          :y-label="yLabel"
+          :y-label="shownYLabel"
           :padding="padding"
           :inner-w="innerW"
           :inner-h="innerH"
@@ -2943,7 +2980,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
             {{ tick.label }}
           </text>
         </template>
-        <template v-else>
+        <template v-else-if="showsYAxis">
           <text
             v-for="(tick, i) in categoryTickItems"
             :key="'ct' + i"
@@ -3125,7 +3162,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         v-if="isZoomed"
         reset-only
         :position="
-          menu && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
+          menuShown && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
         "
         :is-fullscreen="isFullscreen"
         @reset="resetZoom"

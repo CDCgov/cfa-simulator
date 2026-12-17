@@ -106,7 +106,17 @@ function isItemHoverable(item: InlineLegendItem): boolean {
         :text-fill="labelStyle.fill"
         :font-weight="labelStyle.fontWeight"
       />
-      <!-- area and section indicator: filled swatch -->
+      <!-- bar, box, area and section indicator: filled swatch -->
+      <rect
+        v-else-if="item.type === 'bar'"
+        :x="item.x"
+        :y="item.y - 5"
+        width="12"
+        height="10"
+        :fill="item.color"
+        :fill-opacity="item.fillOpacity"
+        :stroke="item.fillOpacity === undefined ? undefined : item.color"
+      />
       <rect
         v-else
         :x="item.x"

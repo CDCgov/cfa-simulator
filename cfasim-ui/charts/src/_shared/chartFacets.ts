@@ -11,7 +11,7 @@ import {
   type WritableComputedRef,
 } from "vue";
 import type { LegendLayout } from "./chartProps.js";
-import type { InlineLegendItem } from "./inlineLegend.js";
+import { isFacetLegendItem, type InlineLegendItem } from "./inlineLegend.js";
 import type { resolveLabelStyle } from "./useChartPadding.js";
 
 export interface FacetExtent {
@@ -24,6 +24,9 @@ export interface FacetVerticalPadding {
   top: number;
   bottom: number;
 }
+
+/** What a chart's bottom padding leaves blank under tick labels alone. */
+export const FACET_BOTTOM_SLACK = 10;
 
 /** Left padding of a panel that leaves its y axis to the row's first one. */
 export const FACET_LEFT_PADDING = 8;
@@ -62,6 +65,10 @@ export interface FacetChart {
   verticalPadding: () => FacetVerticalPadding | null;
   /** Left edge of the text over the plot. */
   headerLeft: () => number;
+  /** The most `headerLeft` can be, for wrapping. Never from the height. */
+  headerLeftLimit: () => number;
+  /** Categories on the y axis; null when it has values. */
+  yCategories: () => readonly string[] | null;
   /** Blank space under the chart's axis labels, for the group's note to use. */
   bottomSlack: () => number;
   /** Names the panel in the group's CSV. */
@@ -86,6 +93,8 @@ export interface FacetGroup {
   zoomX: ShallowRef<FacetExtent | null>;
   zoomY: ShallowRef<FacetExtent | null>;
   yAxisWidth: ComputedRef<number>;
+  /** Whether one chart's y labels cannot stand for another's. */
+  yCategoriesDiffer: ComputedRef<boolean>;
   verticalPadding: ComputedRef<FacetVerticalPadding>;
   /** Height each chart draws at while the group is expanded. */
   panelHeight: ComputedRef<number | undefined>;
@@ -161,6 +170,12 @@ export function createFacetGroup(options: {
     yAxisWidth: computed(() =>
       Math.max(0, ...Array.from(charts, (chart) => chart.yAxisWidth())),
     ),
+    yCategoriesDiffer: computed(() => {
+      const keys = Array.from(charts, (chart) =>
+        JSON.stringify(chart.yCategories()),
+      );
+      return new Set(keys).size > 1;
+    }),
     verticalPadding: computed(() => {
       let top = 0;
       let bottom = 0;
@@ -188,18 +203,19 @@ export function useFacetPanel(): FacetPanel | undefined {
   return inject(FACET_PANEL_KEY, undefined);
 }
 
-/** A chart's state that is the group's while shared, else its own. */
+/**
+ * A chart's state that is the group's while `shared` returns the group's
+ * ref for it, else its own.
+ */
 export function useFacetState<T>(
-  shared: ShallowRef<T> | undefined,
-  isShared: () => boolean,
+  shared: () => ShallowRef<T> | undefined,
   initial: T,
 ): WritableComputedRef<T> {
   const own = shallowRef(initial) as ShallowRef<T>;
-  const current = () => (shared && isShared() ? shared : own);
   return computed({
-    get: () => current().value,
+    get: () => (shared() ?? own).value,
     set: (value) => {
-      current().value = value;
+      (shared() ?? own).value = value;
     },
   });
 }
@@ -210,19 +226,60 @@ export function useFacetState<T>(
  * units, since panels can differ in it.
  */
 export function useFacetZoom(
-  shared: ShallowRef<FacetExtent | null> | undefined,
-  isShared: () => boolean,
+  shared: () => ShallowRef<FacetExtent | null> | undefined,
   offset: () => number = () => 0,
 ): WritableComputedRef<FacetExtent | null> {
-  const zoom = useFacetState(shared, isShared, null);
+  const zoom = useFacetState(shared, null);
   // The chart's own window needs no conversion, so it gets no rounding.
-  const shift = () => (shared && isShared() ? offset() : 0);
+  const shift = () => (shared() ? offset() : 0);
   return computed({
     get: () => shiftExtent(zoom.value, -shift()),
     set: (extent) => {
       zoom.value = shiftExtent(extent, shift());
     },
   });
+}
+
+/**
+ * What a chart takes from the `ChartFacets` around it, if any.
+ * `standsAlone` says when the chart is out of its place in the group
+ * (expanded, or exported), and so draws all of itself.
+ */
+export function useFacetMember(standsAlone: () => boolean) {
+  const panel = useFacetPanel();
+  const group = panel?.group;
+  const isFacet = computed(() => !!panel && !standsAlone());
+  const showsYAxis = computed(() => !isFacet.value || panel!.showsYAxis());
+  const sharesLegend = () => !!group?.sharesLegend.value;
+  return {
+    group,
+    isFacet,
+    showsYAxis,
+    /** The group's zoom window along an axis its charts share. */
+    zoomWindow: (axis: "x" | "y") => {
+      if (axis === "x") return group?.sharesX.value ? group.zoomX : undefined;
+      return group?.sharesY.value ? group.zoomY : undefined;
+    },
+    hiddenLabels: useFacetState<string[]>(
+      () => (sharesLegend() ? group!.hiddenLabels : undefined),
+      [],
+    ),
+    highlightedLabel: useFacetState<string | null>(
+      () => (sharesLegend() ? group!.highlightedLabel : undefined),
+      null,
+    ),
+    /** The legend items the chart draws, less those the group's legend has. */
+    legendItems: (items: InlineLegendItem[]) =>
+      isFacet.value && sharesLegend()
+        ? items.filter((item) => !isFacetLegendItem(item))
+        : items,
+    leftPadding: (alone: () => number) => {
+      if (!isFacet.value) return alone();
+      return showsYAxis.value ? group!.yAxisWidth.value : FACET_LEFT_PADDING;
+    },
+    minVerticalPadding: () =>
+      isFacet.value ? group!.verticalPadding.value : undefined,
+  };
 }
 
 export function shiftExtent<T extends FacetExtent | null>(

@@ -50,7 +50,8 @@ export interface ChartFacetsProps<Facet> {
   sharedX?: boolean;
   /**
    * Draw every panel on one y range, with the y axis labeled on the first
-   * panel of each row only. When false, every panel labels its y axis.
+   * panel of each row only. When false, every panel labels its y axis, and
+   * so do horizontal bar charts whose categories differ.
    */
   sharedY?: boolean;
   /**
@@ -210,13 +211,20 @@ const expandedHeight = computed(() =>
   isFullscreen.value ? (exportSize.value?.height ?? measuredHeight.value) : 0,
 );
 
+// The text lines up with the plot of the first panel, like a chart's title.
+const firstChart = computed(() => Array.from(group.charts)[0]);
+const left = computed(() => firstChart.value?.headerLeft() ?? 0);
+// Wrapped by the most `left` can be: expanded, the panels' height follows
+// from the rows of text, and `left` can follow from that height.
+const leftLimit = computed(
+  () =>
+    firstChart.value?.headerLeftLimit() ?? CARTESIAN_LEFT_PADDING.withYLabel,
+);
+
 const legend = useFacetsLegend(group, {
   shown: () => props.sharedLegend,
-  width: () => width.value,
+  width: () => width.value - leftLimit.value,
 });
-
-// The text lines up with the plot of the first panel, like a chart's title.
-const left = computed(() => Array.from(group.charts)[0]?.headerLeft() ?? 0);
 const textBounds = computed(() => {
   const right = width.value - CARTESIAN_RIGHT_PADDING;
   return {
@@ -245,10 +253,8 @@ const noteStyle = computed(() => ({
   ...chartDefaults.noteStyle.value,
 }));
 
-// Wrapped clear of the widest y axis, for the reason the legend is.
 const textWidth = computed(
-  () =>
-    width.value - CARTESIAN_LEFT_PADDING.withYLabel - CARTESIAN_RIGHT_PADDING,
+  () => width.value - leftLimit.value - CARTESIAN_RIGHT_PADDING,
 );
 const fontFamily = useChartFontFamily(() => frameRef.value);
 
@@ -329,6 +335,11 @@ const rowsHeight = computed(() => {
   return available;
 });
 
+/** Whether the y labels of a row's first panel stand for all of them. */
+const labelsYOnce = computed(
+  () => props.sharedY && !group.yCategoriesDiffer.value,
+);
+
 /** Extra width of a panel that draws the y axis over one that does not. */
 const yAxisExtra = computed(() =>
   Math.max(0, group.yAxisWidth.value - FACET_LEFT_PADDING),
@@ -364,8 +375,8 @@ const columnCount = computed(() => {
   const isExpanded = expandedHeight.value > 0;
   // Expanded, the axis width can follow from the panels' height, and so
   // from this count.
-  const axis = isExpanded ? CARTESIAN_LEFT_PADDING.plain : yAxisExtra.value;
-  const fit = props.sharedY
+  const axis = isExpanded ? leftLimit.value : yAxisExtra.value;
+  const fit = labelsYOnce.value
     ? (width.value - axis) / props.minPanelWidth
     : width.value / (props.minPanelWidth + axis);
   const most = Math.min(count, Math.max(1, Math.floor(fit)));
@@ -380,7 +391,8 @@ const panelHeight = computed(() => {
 // The first column is wider by the y axis, so every plot is equally wide.
 const gridTemplateColumns = computed(() => {
   const count = columnCount.value;
-  if (!props.sharedY || count === 1) return `repeat(${count}, minmax(0, 1fr))`;
+  if (!labelsYOnce.value || count === 1)
+    return `repeat(${count}, minmax(0, 1fr))`;
   const extra = yAxisExtra.value;
   return `calc(${extra}px + (100% - ${extra}px) / ${count}) repeat(${count - 1}, minmax(0, 1fr))`;
 });
@@ -461,7 +473,7 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
             v-for="(facet, index) in facets"
             :key="index"
             :group="group"
-            :shows-y-axis="!sharedY || index % columnCount === 0"
+            :shows-y-axis="!labelsYOnce || index % columnCount === 0"
           >
             <slot :facet="facet" :index="index" />
           </ChartFacetPanel>
