@@ -1,6 +1,6 @@
 import { computed, useId } from "vue";
 import type { ChartBaseProps } from "./chartProps.js";
-import { useChartDefaults } from "./chartDefaults.js";
+import { useChartDefaults, type ChartDefaults } from "./chartDefaults.js";
 import {
   resolveLabelStyle,
   AXIS_LABEL_FONT_SIZE,
@@ -14,7 +14,9 @@ import {
  * every cartesian chart. Pass the component's reactive `props` object;
  * property reads inside the computeds track as usual.
  */
-export function useChartCommon(props: ChartBaseProps) {
+export function useChartCommon(
+  props: ChartBaseProps & Pick<ChartDefaults, "yTickLabelPosition">,
+) {
   // Style and tooltip props, falling back to `provideChartDefaults`.
   const chartDefaults = useChartDefaults(props);
   // Accessible name for the chart; falls back to the visible title.
@@ -80,5 +82,6 @@ export function useChartCommon(props: ChartBaseProps) {
     noteId,
     describedBy,
     chartTooltipTrigger: chartDefaults.tooltipTrigger,
+    chartYTickLabelPosition: chartDefaults.yTickLabelPosition,
   };
 }

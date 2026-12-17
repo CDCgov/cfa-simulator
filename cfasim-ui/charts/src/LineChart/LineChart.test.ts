@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { nextTick } from "vue";
+import { h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import LineChart from "./LineChart.vue";
 import type { AreaSection } from "./LineChart.vue";
@@ -7,6 +7,7 @@ import { stackAreas } from "./stackAreas.js";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import * as download from "../ChartMenu/download.js";
 import { useChartExportSize } from "../_shared/chartExportSize.js";
+import { provideChartDefaults } from "../_shared/chartDefaults.js";
 import { CHART_MENU_ITEM_KEYS } from "../_shared/chartProps.js";
 
 type Wrapper = ReturnType<typeof mount>;
@@ -230,6 +231,68 @@ describe("LineChart", () => {
         .findAll('[data-testid="y-tick"]')
         .map((tick) => Number(tick.attributes("y")));
       expect(tickYs[1]).toBeCloseTo((tickYs[0] + tickYs[2]) / 2, 0);
+    });
+
+    it("sets y tick labels on their grid lines, clear of the plot and the title", () => {
+      const wrapper = mount(LineChart, {
+        props: {
+          ...baseProps,
+          title: "Cases",
+          data: [0, 2000],
+          yTicks: [0, 2000],
+          yGrid: true,
+          yTickLabelPosition: "above",
+        },
+      });
+      const labels = wrapper.findAll('[data-testid="y-tick"]');
+      const lines = wrapper.findAll('[data-testid="grid-line"]');
+      expect(labels.map((label) => label.text())).toEqual(["0", "2,000"]);
+      labels.forEach((label, i) => {
+        expect(label.attributes("x")).toBe(lines[i].attributes("x1"));
+        expect(Number(label.attributes("y"))).toBeLessThan(
+          Number(lines[i].attributes("y1")),
+        );
+      });
+      const fontSize = 10;
+      const titleBaseline = Number(
+        wrapper.find('[data-testid="chart-title"] tspan').attributes("y"),
+      );
+      expect(Number(labels[1].attributes("y")) - fontSize).toBeGreaterThan(
+        titleBaseline,
+      );
+      const plotLeft = Number(
+        wrapper
+          .find('[data-testid="line"]')
+          .attributes("d")!
+          .match(/^M([\d.]+)/)![1],
+      );
+      const widestLabel = "2,000".length * fontSize * 0.6;
+      expect(plotLeft).toBeGreaterThan(
+        Number(labels[1].attributes("x")) + widestLabel,
+      );
+      expect(plotLeft).toBeLessThan(50);
+
+      // The same from `provideChartDefaults`, which a chart can opt out of.
+      const provided = mount({
+        setup() {
+          provideChartDefaults({ yTickLabelPosition: "above" });
+          return () =>
+            ([undefined, "beside"] as const).map((yTickLabelPosition) =>
+              h(LineChart, {
+                ...baseProps,
+                data: [0, 2000],
+                yTickLabelPosition,
+              }),
+            );
+        },
+      });
+      expect(
+        provided
+          .findAllComponents(LineChart)
+          .map((chart) =>
+            chart.find('[data-testid="y-tick"]').attributes("text-anchor"),
+          ),
+      ).toEqual(["start", "end"]);
     });
 
     it("auto-detects date axes, honors timezone, renders date tooltips, and handles empty range", async () => {

@@ -89,7 +89,9 @@ Pass one entry per panel as `facets`, and draw each in the default slot, which
 gets the entry as `facet` and its position as `index`. Every plot is the same
 size, and the y axis is labeled on the first panel of each row only. Here each
 panel is a simulated epidemic with an intervention starting in a different
-week, against the same epidemic without one (dashed).
+week, against the same epidemic without one (dashed). The y tick labels sit
+[above the grid lines](./line-chart#tick-labels-above-the-grid-lines), which
+leaves more of a small panel to its plot.
 
 <ComponentDemo>
   <ChartFacets :facets="scenarios" :min-panel-width="130" aria-label="Infections by intervention start" data-testid="facets-shared">
@@ -103,6 +105,7 @@ week, against the same epidemic without one (dashed).
         curve="monotone"
         :height="200"
         :menu="false"
+        y-tick-label-position="above"
         y-grid
       />
     </template>
@@ -155,6 +158,7 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
         curve="monotone"
         :height="200"
         :menu="false"
+        y-tick-label-position="above"
         y-grid
       />
     </template>

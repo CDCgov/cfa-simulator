@@ -423,6 +423,13 @@ export interface LineChartProps extends ChartCommonProps {
    */
   yTickFormat?: NumberFormat;
   /**
+   * Where the y tick labels sit: `"beside"` the axis (default), or
+   * `"above"` their grid lines, which then start at the chart's left edge
+   * in place of the axis line. `"above"` takes only the width of the labels
+   * from the plot, for small charts; pair it with `yGrid`.
+   */
+  yTickLabelPosition?: "beside" | "above";
+  /**
    * @deprecated Use `xTickFormat` (e.g. `(_, i) => labels[i]`) together
    * with `xTicks` for explicit control. Still honored for tooltip x-labels
    * and as a default x-tick formatter when `xTickFormat` is not provided.
@@ -466,6 +473,7 @@ const {
   noteId,
   describedBy,
   chartTooltipTrigger,
+  chartYTickLabelPosition,
 } = useChartCommon(props);
 
 /** Set when the chart is a panel of a `ChartFacets`. */
@@ -1735,30 +1743,84 @@ const hasExtendedSections = computed(() =>
 );
 const sectionClipId = useId();
 
-const yTickItems = computed(() => {
+/** Values and labels of the y ticks an axis this tall gets. */
+function yTicksFor(axisHeight: number): { v: number; label: string }[] {
   const { min, max } = extent.value;
+  let values = [min];
   let decimals = 0;
-  const fmt = (v: number) =>
-    props.yTickFormat !== undefined
-      ? formatNumber(v, props.yTickFormat)
-      : formatTick(v, decimals);
-
-  if (min === max) {
-    return [{ value: fmt(min), y: snap(padding.value.top + innerH.value / 2) }];
+  if (min !== max) {
+    values =
+      props.yScaleType === "log"
+        ? computeLogTickValues({ min, max, ticks: props.yTicks })
+        : computeTickValues({
+            min,
+            max,
+            ticks: props.yTicks,
+            targetTickCount: axisHeight / 50,
+          });
+    decimals = tickDecimals(values);
   }
+  return values.map((v) => ({
+    v,
+    label:
+      props.yTickFormat !== undefined
+        ? formatNumber(v, props.yTickFormat)
+        : formatTick(v, decimals),
+  }));
+}
 
-  const values =
-    props.yScaleType === "log"
-      ? computeLogTickValues({ min, max, ticks: props.yTicks })
-      : computeTickValues({
-          min,
-          max,
-          ticks: props.yTicks,
-          targetTickCount: innerH.value / 50,
-        });
-  decimals = tickDecimals(values);
-  return values.map((v) => ({ value: fmt(v), y: snap(yPixel(v)) }));
+const yTickItems = computed(() => {
+  const isFlat = extent.value.min === extent.value.max;
+  return yTicksFor(innerH.value).map(({ v, label }) => ({
+    value: label,
+    y: snap(isFlat ? padding.value.top + innerH.value / 2 : yPixel(v)),
+  }));
 });
+
+const yLabelsAbove = computed(() => chartYTickLabelPosition.value === "above");
+
+/** Gap between a y tick label and the grid line under it. */
+const Y_LABEL_ABOVE_GAP = 4;
+/** Gap between the y tick labels above their lines and the plot. */
+const Y_LABEL_PLOT_GAP = 8;
+/** Width of a rotated `yLabel` left of those tick labels. */
+const Y_AXIS_LABEL_WIDTH = 22;
+
+/**
+ * Width of the widest y tick label. Measured for an axis as tall as the
+ * whole chart, whose ticks are at least as fine as the plot's: the plot's
+ * height follows from its width, which this decides.
+ */
+const yTickLabelWidth = computed(() => {
+  const { fontSize, fontWeight } = tickLabelResolved.value;
+  const font = `${fontWeight ?? 400} ${fontSize}px ${chartFontFamily.value}`;
+  let widest = 0;
+  for (const { label } of yTicksFor(height.value)) {
+    widest = Math.max(widest, textWidthOrEstimate(label, font, fontSize));
+  }
+  return Math.ceil(widest);
+});
+
+/** Left padding this chart takes with its y axis drawn. */
+const yAxisWidth = computed(() => {
+  if (yLabelsAbove.value) {
+    const labelWidth = props.yLabel ? Y_AXIS_LABEL_WIDTH : 0;
+    return labelWidth + yTickLabelWidth.value + Y_LABEL_PLOT_GAP;
+  }
+  return props.yLabel
+    ? CARTESIAN_LEFT_PADDING.withYLabel
+    : CARTESIAN_LEFT_PADDING.plain;
+});
+
+/**
+ * Left edge of the horizontal lines and the text over the plot: the plot's,
+ * or that of the y tick labels above their lines.
+ */
+const headerLeftX = computed(() =>
+  yLabelsAbove.value && showsYAxis.value
+    ? padding.value.left - Y_LABEL_PLOT_GAP - yTickLabelWidth.value
+    : padding.value.left,
+);
 
 /**
  * Format a single x-axis value into its display label. Used by both
@@ -2296,17 +2358,25 @@ const markerLabelRight = computed(() => {
 
 /** Extra top room is reserved when any marker has a label, so the
  * row-0 label sits `markerLabelGap` px above the top of the line
- * without clipping the svg edge. */
-const markerChartPadding = computed<ChartPadding | undefined>(() => {
+ * without clipping the svg edge, and for a y tick label above a line at
+ * the top of the plot. */
+const plotPadding = computed<ChartPadding | undefined>(() => {
   const cp = props.chartPadding;
-  if (!markersHaveLabels.value) return cp;
+  const markerRoom = markersHaveLabels.value
+    ? props.markerLabelGap + maxMarkerLabelHeight.value
+    : 0;
+  const tickRoom = yLabelsAbove.value
+    ? tickLabelResolved.value.fontSize + 2
+    : 0;
+  const room = Math.max(markerRoom, tickRoom);
+  if (room === 0) return cp;
   const base =
     typeof cp === "number"
       ? { top: cp, right: cp, bottom: cp, left: cp }
       : { ...(cp ?? {}) };
   return {
     ...base,
-    top: (base.top ?? 0) + props.markerLabelGap + maxMarkerLabelHeight.value,
+    top: (base.top ?? 0) + room,
   };
 });
 
@@ -2375,9 +2445,9 @@ const {
     emit("update:fullscreen", expanded);
   },
   prepareExport: partVisibility.showForExport,
-  chartPadding: () => markerChartPadding.value,
+  chartPadding: () => plotPadding.value,
   leftPadding: () => {
-    if (!isFacet.value) return undefined;
+    if (!isFacet.value) return yAxisWidth.value;
     return showsYAxis.value ? facetGroup!.yAxisWidth.value : FACET_LEFT_PADDING;
   },
   minVerticalPadding: () =>
@@ -2402,10 +2472,7 @@ facetGroup?.register({
   yExtent: () => ownYExtent.value,
   visibleYExtent: () => ownVisibleYExtent.value,
   hasDateX: () => resolvedXAxis.value.isDate,
-  yAxisWidth: () =>
-    props.yLabel
-      ? CARTESIAN_LEFT_PADDING.withYLabel
-      : CARTESIAN_LEFT_PADDING.plain,
+  yAxisWidth: () => yAxisWidth.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
 });
 
@@ -2413,7 +2480,7 @@ const positionedLegendItems = computed(() =>
   positionLegendItems(
     inlineLegendItems.value,
     inlineLegendLayout.value.positions,
-    padding.value.left,
+    headerLeftX.value,
     legendY.value,
   ),
 );
@@ -3126,6 +3193,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           :note-id="noteId"
           :bounds="textBounds"
           :height="totalHeight"
+          :left-x="headerLeftX"
         />
         <!-- inline legend -->
         <defs v-if="colorScaleResolved">
@@ -3238,7 +3306,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         </g>
         <!-- axes -->
         <line
-          v-if="showsYAxis"
+          v-if="showsYAxis && !yLabelsAbove"
           :x1="snap(padding.left)"
           :y1="snap(padding.top)"
           :x2="snap(padding.left)"
@@ -3247,8 +3315,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           stroke-opacity="0.3"
         />
         <line
-          data-testid="x-axis-line"
-          :x1="snap(padding.left)"
+          :x1="snap(headerLeftX)"
           :y1="snap(padding.top + innerH)"
           :x2="snap(padding.left + innerW)"
           :y2="snap(padding.top + innerH)"
@@ -3259,7 +3326,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           v-if="yGridStyle"
           axis="y"
           :positions="yTickItems.map((t) => t.y)"
-          :start="padding.left"
+          :start="headerLeftX"
           :end="padding.left + innerW"
           :grid-style="yGridStyle"
         />
@@ -3276,10 +3343,10 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           v-for="(tick, i) in showsYAxis ? yTickItems : []"
           :key="'y' + i"
           data-testid="y-tick"
-          :x="padding.left - 6"
-          :y="tick.y"
-          text-anchor="end"
-          dominant-baseline="middle"
+          :x="yLabelsAbove ? headerLeftX : padding.left - 6"
+          :y="yLabelsAbove ? tick.y - Y_LABEL_ABOVE_GAP : tick.y"
+          :text-anchor="yLabelsAbove ? 'start' : 'end'"
+          :dominant-baseline="yLabelsAbove ? undefined : 'middle'"
           :font-size="tickLabelResolved.fontSize"
           :fill="tickLabelResolved.fill"
           :font-weight="tickLabelResolved.fontWeight"

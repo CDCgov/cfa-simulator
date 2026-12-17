@@ -9,6 +9,8 @@ import type { LabelStyle, TitleStyle } from "./chartProps.js";
 export interface ChartDefaults {
   /** Show the tooltip on hover or click without setting it per chart. */
   tooltipTrigger?: "hover" | "click";
+  /** Where `LineChart` puts its y tick labels. */
+  yTickLabelPosition?: "beside" | "above";
   titleStyle?: TitleStyle;
   subtitleStyle?: TitleStyle;
   noteStyle?: TitleStyle;
@@ -47,6 +49,7 @@ function mergeDefaults(
 ): ChartDefaults {
   const merged: ChartDefaults = {
     tooltipTrigger: over.tooltipTrigger ?? base.tooltipTrigger,
+    yTickLabelPosition: over.yTickLabelPosition ?? base.yTickLabelPosition,
   };
   for (const key of STYLE_KEYS) {
     const style =
@@ -73,7 +76,7 @@ export function provideChartDefaults(
   );
 }
 
-/** A chart's own style and tooltip props. */
+/** A chart's own props that have a default here. */
 export interface ChartDefaultProps extends Omit<
   ChartDefaults,
   "tooltipTrigger"
@@ -91,7 +94,9 @@ export function useChartDefaults(props: ChartDefaultProps): {
   const provided = inject(CHART_DEFAULTS_KEY, undefined);
   const resolved = computed(() => {
     // Read only these props, so no other prop change recomputes the styles.
-    const own: ChartDefaults = {};
+    const own: ChartDefaults = {
+      yTickLabelPosition: props.yTickLabelPosition,
+    };
     for (const key of STYLE_KEYS) Object.assign(own, { [key]: props[key] });
     const trigger = props.tooltipTrigger;
     if (trigger !== "none") own.tooltipTrigger = trigger;
@@ -101,6 +106,7 @@ export function useChartDefaults(props: ChartDefaultProps): {
   });
   return {
     tooltipTrigger: computed(() => resolved.value.tooltipTrigger),
+    yTickLabelPosition: computed(() => resolved.value.yTickLabelPosition),
     titleStyle: computed(() => resolved.value.titleStyle),
     subtitleStyle: computed(() => resolved.value.subtitleStyle),
     noteStyle: computed(() => resolved.value.noteStyle),

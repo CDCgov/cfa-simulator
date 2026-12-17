@@ -26,8 +26,9 @@ export interface FacetVerticalPadding {
 export const FACET_LEFT_PADDING = 8;
 
 /**
- * What a chart tells the `ChartFacets` around it. None of it may depend on
- * the group's shared values, which are computed from it.
+ * What a chart tells the `ChartFacets` around it. The group combines each of
+ * these into its value of the same name, so none may depend on that value.
+ * The axis width may depend on the extents.
  */
 export interface FacetChart {
   /** X extent of this chart alone, in the units its axis shows. */
