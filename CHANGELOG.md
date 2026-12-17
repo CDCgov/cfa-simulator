@@ -1,6 +1,26 @@
 # Changelog
 
 All notable changes to this project are documented here. Generated from conventional commits.
+## [0.17.7] - 2026-12-17
+
+### Bug Fixes
+
+- **charts:** Correct ChartFacets zoom, menus, exports and text layout
+
+### Features
+
+- **charts:** Add ChartFacets for small multiples
+- **charts:** Add y tick labels above the grid lines
+- **charts:** Support y tick labels above the grid lines in BarChart
+- **charts:** Share one legend across ChartFacets panels
+- **charts:** Add a title, note, menu and export to ChartFacets
+- **charts:** Support BarChart in ChartFacets
+- **components:** Add compact to ToggleGroup, Checkbox and Toggle
+- **charts:** Draw faceted Vega-Lite specs with ChartFacets
+- **components:** Add compact to SelectBox
+- **charts:** Add a controls slot to LineChart and ChartFacets
+- **charts:** Add the controls slot to bar charts, heatmaps and maps
+
 ## [0.17.6] - 2026-12-16
 
 ### Bug Fixes
