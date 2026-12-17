@@ -380,6 +380,40 @@ describe("BarChart", () => {
       for (const label of kept) expect(crowded).toContain(label);
     });
 
+    it("sets value tick labels on their grid lines for vertical bars with a value axis", () => {
+      const mountAbove = (props: Record<string, unknown> = {}) =>
+        mount(BarChart, {
+          props: {
+            ...baseProps,
+            data: [500, 2000],
+            valueTicks: [0, 2000],
+            yTickLabelPosition: "above",
+            ...props,
+          },
+        });
+      const vertical = mountAbove();
+      const labels = vertical.findAll('[data-testid="value-tick"]');
+      const lines = vertical.findAll('[data-testid="grid-line"]');
+      expect(labels.map((label) => label.text())).toEqual(["0", "2,000"]);
+      labels.forEach((label, i) => {
+        expect(label.attributes("x")).toBe(lines[i].attributes("x1"));
+        expect(Number(label.attributes("y"))).toBeLessThan(
+          Number(lines[i].attributes("y1")),
+        );
+      });
+      // Nothing to place, so nothing moves.
+      for (const props of [
+        { orientation: "horizontal" },
+        { valueAxis: false },
+      ]) {
+        expect(mountAbove(props).find("svg").html()).toBe(
+          mountAbove({ ...props, yTickLabelPosition: "beside" })
+            .find("svg")
+            .html(),
+        );
+      }
+    });
+
     it("sizes horizontal category padding, clears yLabel, and truncates past 40% width with title", () => {
       const longLabel = "A much longer category label";
       const longWidth = longLabel.length * 6;

@@ -324,6 +324,15 @@ export interface ChartCommonProps extends ChartBaseProps {
    * and scrolling the page.
    */
   zoom?: boolean | "x";
+  /**
+   * Where the y tick labels sit: `"beside"` the axis (default), or
+   * `"above"` their grid lines, which then start at the chart's left edge
+   * in place of the axis line. `"above"` takes only the width of the labels
+   * from the plot, for small charts. It needs the grid lines on (`yGrid` on
+   * `LineChart`), and does nothing on a horizontal `BarChart`, whose y axis
+   * has the categories.
+   */
+  yTickLabelPosition?: "beside" | "above";
   /** Annotations rendered as the top layer of the chart. */
   annotations?: readonly ChartAnnotation[];
   /**

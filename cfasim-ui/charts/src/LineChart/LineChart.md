@@ -816,7 +816,7 @@ every grid on the chart; a field on the axis prop wins.
 instead of beside the axis, and drops the axis line. The labels take only
 their own width from the plot, which suits small charts and
 [facets](./chart-facets). Turn on `y-grid` with it, so the labels have lines
-to sit on. To use it on every line chart, set `yTickLabelPosition` in
+to sit on. To use it on every line and bar chart, set `yTickLabelPosition` in
 [`provideChartDefaults`](#defaults-for-every-chart).
 
 <ComponentDemo>
@@ -1016,7 +1016,7 @@ provideChartDefaults({
 
 The defaults are `tooltipTrigger`, `titleStyle`, `subtitleStyle`,
 `noteStyle`, `axisLabelStyle`, `tickLabelStyle`, `legendStyle` and, for
-`LineChart` only, `yTickLabelPosition`. Pass a
+`LineChart` and `BarChart`, `yTickLabelPosition`. Pass a
 ref or a getter to change them after setup. A nested call layers over the defaults above it, and a chart
 opts out of a provided trigger with `tooltip-trigger="none"`.
 

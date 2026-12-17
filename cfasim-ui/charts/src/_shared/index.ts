@@ -58,6 +58,7 @@ export {
 } from "./markers.js";
 export { default as ChartAxisLabels } from "./ChartAxisLabels.vue";
 export { default as ChartText } from "./ChartText.vue";
+export { useYTickLabels } from "./useYTickLabels.js";
 export { useChartCommon } from "./useChartCommon.js";
 export type { ChartAnnotation, MapAnnotation } from "./annotations.js";
 export { default as ChartIntervals } from "./ChartIntervals.vue";
