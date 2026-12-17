@@ -34,6 +34,7 @@ const variantValue = ref('weekly')
 const bordersValue = ref('weekly')
 const view = ref('chart')
 const compactView = ref('facets')
+const compactRegion = ref('north')
 const showPoints = ref(true)
 const logScale = ref(false)
 </script>
@@ -287,8 +288,8 @@ the lighter, outlined item for `neutral`.
 ### Compact
 
 `compact` makes a smaller group, for a chart header or a toolbar.
-[`Checkbox`](./checkbox) and [`Toggle`](./toggle) take it too, at the same
-height and text size, so the three line up in a row.
+[`SelectBox`](./select-box), [`Checkbox`](./checkbox) and [`Toggle`](./toggle)
+take it too, at the same height and text size, so they line up in a row.
 
 <ComponentDemo>
   <div data-testid="compact-row" style="display: flex; flex-wrap: wrap; align-items: center; gap: 1rem">
@@ -301,6 +302,15 @@ height and text size, so the three line up in a row.
       :options="[
         { value: 'facets', label: 'Facets' },
         { value: 'overlay', label: 'Overlay' },
+      ]"
+    />
+    <SelectBox
+      v-model="compactRegion"
+      compact
+      aria-label="Compact region"
+      :options="[
+        { value: 'north', label: 'North' },
+        { value: 'south', label: 'South' },
       ]"
     />
     <Checkbox v-model="showPoints" compact label="Show points" />
@@ -319,6 +329,15 @@ height and text size, so the three line up in a row.
   :options="[
     { value: 'facets', label: 'Facets' },
     { value: 'overlay', label: 'Overlay' },
+  ]"
+/>
+<SelectBox
+  v-model="region"
+  compact
+  aria-label="Region"
+  :options="[
+    { value: 'north', label: 'North' },
+    { value: 'south', label: 'South' },
   ]"
 />
 <Checkbox v-model="showPoints" compact label="Show points" />
