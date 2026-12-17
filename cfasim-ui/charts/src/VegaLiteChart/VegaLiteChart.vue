@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { camelize, computed, useAttrs, watch } from "vue";
 import LineChart from "../LineChart/LineChart.vue";
 import BarChart from "../BarChart/BarChart.vue";
 import Heatmap from "../Heatmap/Heatmap.vue";
+import ChartFacets from "../ChartFacets/ChartFacets.vue";
 import { vegaLiteToChart, type VegaLiteSpec } from "./vegaLite.js";
 
 export interface VegaLiteChartProps {
@@ -70,12 +71,50 @@ const chart = computed(() =>
 );
 
 const COMPONENTS = { LineChart, BarChart, Heatmap };
+
+const attrs = useAttrs();
+const groupProps = Object.keys((ChartFacets as { props?: object }).props ?? {});
+
+/** Whether a faceted chart gives an attribute to the group, not its panels. */
+function isGroupAttr(name: string): boolean {
+  return (
+    ["class", "style", "id", "onUpdate:fullscreen"].includes(name) ||
+    /^(data|aria)-/.test(name) ||
+    groupProps.includes(camelize(name))
+  );
+}
+
+const facetAttrs = computed(() => {
+  const group: Record<string, unknown> = {};
+  const panel: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(attrs)) {
+    (isGroupAttr(name) ? group : panel)[name] = value;
+  }
+  // Under a group with no menu, the charts would show theirs.
+  if (attrs.menu === false) panel.menu = false;
+  return { group, panel };
+});
 </script>
 
 <template>
+  <ChartFacets
+    v-if="chart?.component === 'ChartFacets'"
+    v-bind="{ ...chart.props, ...facetAttrs.group }"
+  >
+    <template #default="{ facet }">
+      <component
+        :is="COMPONENTS[facet.component]"
+        v-bind="{ ...facet.props, ...facetAttrs.panel }"
+      >
+        <template v-for="(_, name) in $slots" #[name]="slotProps">
+          <slot :name="name" v-bind="slotProps ?? {}" />
+        </template>
+      </component>
+    </template>
+  </ChartFacets>
   <component
     :is="COMPONENTS[chart.component]"
-    v-if="chart"
+    v-else-if="chart"
     v-bind="{ ...chart.props, ...$attrs }"
   >
     <template v-for="(_, name) in $slots" #[name]="slotProps">

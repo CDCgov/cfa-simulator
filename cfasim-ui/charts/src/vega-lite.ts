@@ -11,5 +11,6 @@ export {
   type VegaLiteFieldDef,
   type VegaLiteMarkDef,
   type VegaLiteOptions,
+  type VegaLitePanel,
   type VegaLiteType,
 } from "./VegaLiteChart/vegaLite.js";
