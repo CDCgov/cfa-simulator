@@ -100,6 +100,23 @@ const partial = ref(true);
   </template>
 </ComponentDemo>
 
+### Compact
+
+`compact` makes a smaller checkbox, the same height and text size as the other
+compact controls; see [`ToggleGroup`](./toggle-group#compact) for them in a row.
+
+<ComponentDemo>
+  <Checkbox v-model="vaccination" compact label="Enable vaccination" />
+
+<template #code>
+
+```vue
+<Checkbox v-model="vaccination" compact label="Enable vaccination" />
+```
+
+  </template>
+</ComponentDemo>
+
 ### Disabled
 
 <ComponentDemo>

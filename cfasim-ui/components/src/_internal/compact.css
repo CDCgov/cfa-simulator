@@ -1,0 +1,7 @@
+/* The one size every `compact` control takes, so they line up in a row.
+ * Global like `choice.css`. */
+
+.cfasim-compact {
+  --compact-height: 1.75rem;
+  --compact-font-size: var(--font-size-xs);
+}

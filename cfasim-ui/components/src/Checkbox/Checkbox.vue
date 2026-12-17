@@ -3,6 +3,7 @@ import { useId } from "vue";
 import { CheckboxIndicator, CheckboxRoot } from "reka-ui";
 import Hint from "../Hint/Hint.vue";
 import "../_internal/choice.css";
+import "../_internal/compact.css";
 
 const model = defineModel<boolean>();
 
@@ -14,6 +15,8 @@ export interface CheckboxProps {
   disabled?: boolean;
   /** Draw a dash instead of the checked state; the next click checks the box. */
   indeterminate?: boolean;
+  /** A smaller control with text one size down, for a toolbar or chart header. */
+  compact?: boolean;
 }
 
 const props = defineProps<CheckboxProps>();
@@ -23,7 +26,10 @@ const descriptionId = `${id}-description`;
 </script>
 
 <template>
-  <div class="cfasim-choice" :data-disabled="props.disabled || undefined">
+  <div
+    :class="['cfasim-choice', { 'cfasim-compact': props.compact }]"
+    :data-disabled="props.disabled || undefined"
+  >
     <CheckboxRoot
       :id="id"
       :model-value="props.indeterminate ? 'indeterminate' : model"
@@ -86,5 +92,20 @@ const descriptionId = `${id}-description`;
   display: flex;
   align-items: center;
   gap: 0.25em;
+}
+
+/* Padding rather than a height, so a description can still wrap below. */
+.cfasim-compact {
+  padding-block: calc((var(--compact-height) - 1.25rem) / 2);
+  font-size: var(--compact-font-size);
+}
+
+.cfasim-compact .checkbox-box {
+  --choice-size: 1rem;
+}
+
+.cfasim-compact .checkbox-mark {
+  width: 12px;
+  height: 12px;
 }
 </style>

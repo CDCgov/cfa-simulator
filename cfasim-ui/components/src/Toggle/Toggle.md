@@ -51,6 +51,23 @@ const enabled = ref(false);
   </template>
 </ComponentDemo>
 
+### Compact
+
+`compact` makes a smaller switch, the same height and text size as the other
+compact controls; see [`ToggleGroup`](./toggle-group#compact) for them in a row.
+
+<ComponentDemo>
+  <Toggle v-model="enabled" compact label="Enable vaccination" />
+
+<template #code>
+
+```vue
+<Toggle v-model="enabled" compact label="Enable vaccination" />
+```
+
+  </template>
+</ComponentDemo>
+
 ### Disabled
 
 <ComponentDemo>
