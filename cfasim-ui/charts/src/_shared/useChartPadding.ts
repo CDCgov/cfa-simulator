@@ -178,6 +178,10 @@ export interface ChartPaddingOptions {
   extraBelowHeight?: () => number;
   /** Extra pixels added on top of the standard axis spacing. */
   extraPadding?: () => ChartPadding | undefined;
+  /** Replaces the standard left padding, before `extraPadding`. */
+  leftPadding?: () => number | undefined;
+  /** Least top and bottom padding, to line the plot up with its neighbors. */
+  minVerticalPadding?: () => { top: number; bottom: number } | undefined;
 }
 
 /** A legend item's label, or the full pixel width of a custom item. */
@@ -285,9 +289,10 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     const extra = resolvePadding(opts.extraPadding?.());
     return {
       left:
-        (opts.yLabel()
-          ? CARTESIAN_LEFT_PADDING.withYLabel
-          : CARTESIAN_LEFT_PADDING.plain) + extra.left,
+        (opts.leftPadding?.() ??
+          (opts.yLabel()
+            ? CARTESIAN_LEFT_PADDING.withYLabel
+            : CARTESIAN_LEFT_PADDING.plain)) + extra.left,
       right: CARTESIAN_RIGHT_PADDING + extra.right,
     };
   });
@@ -403,7 +408,8 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     () => (legendAtBottom.value ? legendHeight.value : 0) + noteHeight.value,
   );
 
-  const padding = computed(() => {
+  /** Top and bottom padding this chart needs for itself. */
+  const verticalPadding = computed(() => {
     const extra = resolvePadding(opts.extraPadding?.());
     const topLegend = legendAtBottom.value ? 0 : legendHeight.value;
     return {
@@ -414,6 +420,15 @@ export function useChartPadding(opts: ChartPaddingOptions) {
           : CARTESIAN_BOTTOM_PADDING.plain) +
         footerHeight.value +
         extra.bottom,
+    };
+  });
+
+  const padding = computed(() => {
+    const { top, bottom } = verticalPadding.value;
+    const least = opts.minVerticalPadding?.();
+    return {
+      top: Math.max(top, least?.top ?? 0),
+      bottom: Math.max(bottom, least?.bottom ?? 0),
       left: horizontalPadding.value.left,
       right: horizontalPadding.value.right,
     };
@@ -459,6 +474,7 @@ export function useChartPadding(opts: ChartPaddingOptions) {
   }));
   return {
     padding,
+    verticalPadding,
     legendY,
     footerHeight,
     subtitleLines,

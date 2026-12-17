@@ -47,6 +47,7 @@ cfasim-ui is the shared component and theming library you use to make simulators
 ## Charts
 
 - [BarChart](./charts/bar-chart) — grouped/stacked/overlay bar chart, vertical or horizontal, with histograms and box plots
+- [ChartFacets](./charts/chart-facets) — small multiples: one chart per facet on shared axes
 - [ChoroplethMap](./charts/choropleth-map) — choropleth map of US states, counties, and HSAs, or any custom geography
 - [DataTable](./charts/data-table) — table for columnar data or ModelOutput
 - [Heatmap](./charts/heatmap) — grid of cells colored by value, with a continuous color scale

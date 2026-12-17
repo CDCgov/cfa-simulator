@@ -99,6 +99,11 @@ import {
   reverseCurvePath,
   type CurvePoint,
   type LineCurve,
+  CARTESIAN_LEFT_PADDING,
+  FACET_LEFT_PADDING,
+  shiftExtent,
+  useFacetPanel,
+  useFacetZoom,
 } from "../_shared/index.js";
 
 /**
@@ -463,6 +468,16 @@ const {
   chartTooltipTrigger,
 } = useChartCommon(props);
 
+/** Set when the chart is a panel of a `ChartFacets`. */
+const facetPanel = useFacetPanel();
+const facetGroup = facetPanel?.group;
+/** In its place among the other panels, rather than expanded out of it. */
+const isFacet = computed(() => !!facetPanel && !isFullscreen.value);
+const showsYAxis = computed(() => !isFacet.value || facetPanel!.showsYAxis());
+const shownYLabel = computed(() =>
+  showsYAxis.value ? props.yLabel : undefined,
+);
+
 const xGridStyle = computed(() =>
   resolveGridStyle(props.xGrid, props.gridStyle),
 );
@@ -545,6 +560,7 @@ const tz = computed<DateTimezone>(() => props.timezone ?? "utc");
  */
 const resolvedXAxis = computed<{
   isDate: boolean;
+  isEmpty: boolean;
   series: ResolvedSeries[];
   areas: ResolvedArea[];
 }>(() => {
@@ -572,21 +588,26 @@ const resolvedXAxis = computed<{
 
   // With nothing plotted there are no x values to detect dates from, so
   // a date `xMin` / `xMax` decides, and the empty chart gets a date axis.
+  const isEmpty =
+    series.every((s) => s.data.length === 0) &&
+    areas.every((a) => a.upper.length === 0 && a.lower.length === 0);
   if (!isDate) {
-    const empty =
-      series.every((s) => s.data.length === 0) &&
-      areas.every((a) => a.upper.length === 0 && a.lower.length === 0);
     isDate =
-      empty &&
+      isEmpty &&
       [props.xMin, props.xMax].some(
         (limit) => typeof limit !== "number" && parseDate(limit, z) !== null,
       );
   }
 
-  return { isDate, series, areas };
+  return { isDate, isEmpty, series, areas };
 });
 
-const xIsDate = computed(() => resolvedXAxis.value.isDate);
+// An empty facet takes the kind of axis its neighbors have.
+const xIsDate = computed(
+  () =>
+    resolvedXAxis.value.isDate ||
+    (resolvedXAxis.value.isEmpty && !!facetGroup?.hasDateX.value),
+);
 
 /** The `colorScale` applied to series `colorValue`s; null when none has one. */
 const colorScaleResolved = computed(() => {
@@ -802,8 +823,8 @@ const xDataExtent = computed(() => {
   return isFinite(min) ? { min, max } : null;
 });
 
-/** Full x-axis range: the data's extent widened to `xMin` / `xMax`. */
-const xExtent = computed(() => {
+/** This chart's x range: the data's extent widened to `xMin` / `xMax`. */
+const ownXExtent = computed(() => {
   const data = xDataExtent.value;
   const limits = xLimits.value;
   if (!data) {
@@ -812,12 +833,19 @@ const xExtent = computed(() => {
     if (min !== undefined && max !== undefined && min <= max) {
       return { min, max };
     }
-    return { min: 0, max: 0 };
+    return null;
   }
   let { min, max } = data;
   if (limits.min !== undefined && limits.min < min) min = limits.min;
   if (limits.max !== undefined && limits.max > max) max = limits.max;
   return { min, max };
+});
+
+/** Full x-axis range: the facets' shared one, else this chart's. */
+const xExtent = computed(() => {
+  const shared = facetGroup?.xExtent.value;
+  if (shared) return shiftExtent(shared, -xDisplayOffset.value);
+  return ownXExtent.value ?? { min: 0, max: 0 };
 });
 
 /** Whiskers expanded from each visible series' `lower` / `upper`. */
@@ -840,9 +868,13 @@ const seriesIntervalList = computed<ChartInterval[]>(() => {
 });
 
 /** Brushed x-window in internal x units; null shows the full extent. */
-const zoomX = ref<{ min: number; max: number } | null>(null);
+const zoomX = useFacetZoom(
+  facetGroup?.zoomX,
+  () => facetGroup!.sharesX.value,
+  () => xDisplayOffset.value,
+);
 /** Brushed y-window from a box zoom; null rescales y to the visible data. */
-const zoomY = ref<{ min: number; max: number } | null>(null);
+const zoomY = useFacetZoom(facetGroup?.zoomY, () => facetGroup!.sharesY.value);
 
 /** Visible x-range: the zoom window clamped to the data, else the full extent. */
 const xDomain = computed(() => {
@@ -942,7 +974,10 @@ function curveReach(curve: LineCurve | undefined): number {
 /** Zoom window for culling path geometry; null when showing everything. */
 const cullWindow = computed(() => (xZoomed.value ? xDomain.value : null));
 
-/** Y extent of the data, optionally limited to what an x-window shows. */
+/**
+ * Y extent of the data, optionally limited to what an x-window shows. Null
+ * when that is nothing.
+ */
 function dataYExtent(win: { min: number; max: number } | null) {
   let min = Infinity;
   let max = -Infinity;
@@ -989,27 +1024,29 @@ function dataYExtent(win: { min: number; max: number } | null) {
       if (iv.value !== undefined) visit(iv.value);
     }
   }
-  if (!isFinite(min)) return { min: 0, max: 0, range: 1 };
+  if (!isFinite(min)) return null;
   if (props.yMin != null && props.yMin < min) min = props.yMin;
   if (props.yMax != null && props.yMax > max) max = props.yMax;
-  const clamped = clampExtentForScale(
-    min,
-    max,
-    props.yScaleType,
-    smallestPositive,
-  );
-  return {
-    min: clamped.min,
-    max: clamped.max,
-    range: clamped.max - clamped.min || 1,
-  };
+  return clampExtentForScale(min, max, props.yScaleType, smallestPositive);
 }
 
-const fullYExtent = computed(() => dataYExtent(null));
+function withRange(y: { min: number; max: number } | null | undefined) {
+  if (!y) return { min: 0, max: 0, range: 1 };
+  return { min: y.min, max: y.max, range: y.max - y.min || 1 };
+}
+
+const ownYExtent = computed(() => dataYExtent(null));
+const ownVisibleYExtent = computed(() =>
+  xZoomed.value ? dataYExtent(xDomain.value) : ownYExtent.value,
+);
+
+const fullYExtent = computed(() =>
+  withRange(facetGroup?.yExtent.value ?? ownYExtent.value),
+);
 
 /** Y extent of the data the x-window shows. */
 const visibleYExtent = computed(() =>
-  xZoomed.value ? dataYExtent(xDomain.value) : fullYExtent.value,
+  withRange(facetGroup?.visibleYExtent.value ?? ownVisibleYExtent.value),
 );
 
 /**
@@ -1017,9 +1054,7 @@ const visibleYExtent = computed(() =>
  * only x is zoomed, y rescales to what the x-window shows.
  */
 const extent = computed(() => {
-  const y = yWindow.value;
-  if (y) return { min: y.min, max: y.max, range: y.max - y.min || 1 };
-  return visibleYExtent.value;
+  return yWindow.value ? withRange(yWindow.value) : visibleYExtent.value;
 });
 
 /**
@@ -2282,6 +2317,7 @@ const {
   width,
   height,
   padding,
+  verticalPadding,
   legendY,
   footerHeight,
   subtitleLines,
@@ -2323,7 +2359,7 @@ const {
   noteStyle: () => chartNoteStyle.value,
   fontFamily: () => chartFontFamily.value,
   xLabel: () => props.xLabel,
-  yLabel: () => props.yLabel,
+  yLabel: () => shownYLabel.value,
   debounce: () => props.debounce,
   menu: () => props.menu,
   tooltipTrigger: () => chartTooltipTrigger.value,
@@ -2340,6 +2376,12 @@ const {
   },
   prepareExport: partVisibility.showForExport,
   chartPadding: () => markerChartPadding.value,
+  leftPadding: () => {
+    if (!isFacet.value) return undefined;
+    return showsYAxis.value ? facetGroup!.yAxisWidth.value : FACET_LEFT_PADDING;
+  },
+  minVerticalPadding: () =>
+    isFacet.value ? facetGroup!.verticalPadding.value : undefined,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
   legendLayout: () => props.legendLayout,
@@ -2353,6 +2395,18 @@ const {
     onSelect: onZoomSelect,
     onReset: resetZoom,
   },
+});
+
+facetGroup?.register({
+  xExtent: () => shiftExtent(ownXExtent.value, xDisplayOffset.value),
+  yExtent: () => ownYExtent.value,
+  visibleYExtent: () => ownVisibleYExtent.value,
+  hasDateX: () => resolvedXAxis.value.isDate,
+  yAxisWidth: () =>
+    props.yLabel
+      ? CARTESIAN_LEFT_PADDING.withYLabel
+      : CARTESIAN_LEFT_PADDING.plain,
+  verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
 });
 
 const positionedLegendItems = computed(() =>
@@ -3184,6 +3238,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         </g>
         <!-- axes -->
         <line
+          v-if="showsYAxis"
           :x1="snap(padding.left)"
           :y1="snap(padding.top)"
           :x2="snap(padding.left)"
@@ -3192,6 +3247,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           stroke-opacity="0.3"
         />
         <line
+          data-testid="x-axis-line"
           :x1="snap(padding.left)"
           :y1="snap(padding.top + innerH)"
           :x2="snap(padding.left + innerW)"
@@ -3217,7 +3273,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         />
         <!-- y tick labels -->
         <text
-          v-for="(tick, i) in yTickItems"
+          v-for="(tick, i) in showsYAxis ? yTickItems : []"
           :key="'y' + i"
           data-testid="y-tick"
           :x="padding.left - 6"
@@ -3234,7 +3290,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         <ChartAxisLabels
           :x-label="xLabelInSectionRow ? undefined : xLabel"
           :x-label-align="xLabelAlign"
-          :y-label="yLabel"
+          :y-label="shownYLabel"
           :padding="padding"
           :inner-w="innerW"
           :inner-h="innerH"
