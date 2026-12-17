@@ -7,11 +7,14 @@ import {
   TooltipRoot,
   TooltipTrigger,
 } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import HintTrigger from "./HintTrigger.vue";
 
 defineProps<{
   text: string;
 }>();
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -20,7 +23,7 @@ defineProps<{
       <TooltipTrigger as-child>
         <HintTrigger />
       </TooltipTrigger>
-      <TooltipPortal>
+      <TooltipPortal :to="floatTarget">
         <TooltipContent class="HintContent" side="top" :side-offset="4">
           {{ text }}
           <TooltipArrow class="HintArrow" :width="10" :height="5" />

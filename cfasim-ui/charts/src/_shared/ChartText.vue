@@ -32,6 +32,8 @@ const props = defineProps<{
   noteId?: string;
   /** The plot's bounds in view (`useChartPadding().textBounds`). */
   bounds: ChartBounds;
+  /** Moves the title and subtitle down. */
+  top?: number;
   /** Height of the svg, whose bottom edge the note rests on. */
   height: number;
   /**
@@ -43,6 +45,7 @@ const props = defineProps<{
 }>();
 
 const blocks = computed(() => {
+  const top = props.top ?? 0;
   const header = headerLayout({
     title: props.title,
     titleStyle: props.titleStyle,
@@ -83,7 +86,7 @@ const blocks = computed(() => {
     block(
       "title",
       header.titleLines,
-      header.titleLineHeight,
+      top + header.titleLineHeight,
       header.titleLineHeight,
       props.titleStyle,
       { fontSize: TITLE_FONT_SIZE, fontWeight: TITLE_FONT_WEIGHT },
@@ -92,7 +95,7 @@ const blocks = computed(() => {
     block(
       "subtitle",
       props.subtitleLines,
-      header.subtitleTop + header.subtitleLineHeight,
+      top + header.subtitleTop + header.subtitleLineHeight,
       header.subtitleLineHeight,
       props.subtitleStyle,
       SUBTITLE_DEFAULTS,

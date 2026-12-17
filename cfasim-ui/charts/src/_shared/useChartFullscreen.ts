@@ -10,6 +10,7 @@ import {
   type ComputedRef,
   type InjectionKey,
 } from "vue";
+import { floatTargetKey } from "@cfasim-ui/shared";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
 import { useChartExportSize } from "./chartExportSize.js";
 import { isTouchDevice } from "./touch.js";
@@ -89,18 +90,6 @@ function unlockViewportZoom() {
   }
 }
 
-/**
- * Where a chart's teleported floats (tooltips) belong. While the chart is
- * expanded that is its modal dialog: anything outside one is inert and
- * painted under it. ChartFullscreenHost provides it.
- */
-export const chartFloatTargetKey =
-  // A string, as for the chart defaults: the vega-lite entry bundles its own
-  // copy of this module.
-  "cfasim-ui:chart-float-target" as unknown as InjectionKey<
-    ComputedRef<string | HTMLElement>
-  >;
-
 type UsesEscape = (event: KeyboardEvent) => boolean;
 
 /** Adds a chart to those asked about an Escape before what is around it. */
@@ -113,7 +102,7 @@ const BODY = computed<string | HTMLElement>(() => "body");
 
 /** The teleport target for a float rendered inside a chart. */
 export function useChartFloatTarget(): ComputedRef<string | HTMLElement> {
-  return inject(chartFloatTargetKey, BODY);
+  return inject(floatTargetKey, BODY);
 }
 
 export interface ChartFullscreenOptions {
@@ -253,13 +242,15 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     if (opts.skipEscape?.(e)) return true;
     if (Array.from(nested).some((usesEscape) => usesEscape(e))) return true;
     // Skip when Esc is closing a menu/dialog layered on top of us so we
-    // don't collapse the chart at the same time. Reka's dropdown menu
-    // uses a document-level Esc listener and doesn't call preventDefault,
+    // don't collapse the chart at the same time. Reka's menus
+    // use a document-level Esc listener and don't call preventDefault,
     // so checking the event target is the most reliable signal.
     const t = e.target;
     return (
       t instanceof Element &&
-      t.closest('[role="menu"], [role="dialog"]') !== null
+      t.closest(
+        '[role="menu"], [role="dialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]',
+      ) !== null
     );
   }
 

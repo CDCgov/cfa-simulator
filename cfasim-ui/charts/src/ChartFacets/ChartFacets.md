@@ -76,6 +76,9 @@ const viewOptions = [
   { value: "facets", label: "Facets" },
   { value: "overlay", label: "Overlay" },
 ];
+const regionFacets = computed(() =>
+  view.value === "facets" ? regionSeries.map((region) => [region]) : [regionSeries],
+);
 
 const months = ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
 const admissions = [
@@ -90,17 +93,6 @@ const coverage = [
   { region: "East", percent: [96, 95, 93, 92] },
 ];
 </script>
-
-<style scoped>
-.facets-demo-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5em;
-  margin-bottom: 0.5em;
-}
-</style>
 
 # ChartFacets
 
@@ -272,16 +264,23 @@ legend it otherwise leaves to the group.
 ### Switch between facets and an overlay
 
 Facets show each group's shape, and one chart with every group on it compares
-their values. To offer both, keep one series per group: the overlay takes the
-whole array, and the facets take it as `facets`, one series to a panel.
-[`groupSeries`](./line-chart#color-by-group) makes that array from long-format
-columns, and gives each group the same color in both views. The axes cover
-the same ranges too, so a line keeps its values when the view changes.
+their values. To offer both, keep one series per group,
+and give `facets` either one list per series or one list of them all: the
+overlay is then a group of one panel. [`groupSeries`](./line-chart#color-by-group)
+makes the series from long-format columns, and gives each group the same color
+in both views.
+
+The switch goes in the `controls` slot. It stays put when the view changes, so
+it keeps keyboard focus, and an expanded group stays expanded.
 
 <ComponentDemo>
-  <div data-testid="facets-toggle" style="width: 100%">
-    <div class="facets-demo-header">
-      <strong>Weekly cases by region</strong>
+  <ChartFacets
+    :facets="regionFacets"
+    :min-panel-width="140"
+    title="Weekly cases by region"
+    data-testid="facets-toggle"
+  >
+    <template #controls>
       <ToggleGroup
         v-model="view"
         compact
@@ -291,35 +290,24 @@ the same ranges too, so a line keeps its values when the view changes.
         variant="neutral"
         :options="viewOptions"
       />
-    </div>
-    <LineChart
-      v-if="view === 'overlay'"
-      :series="regionSeries"
-      title="Weekly cases by region"
-      show-title="expanded"
-      y-tick-label-position="above"
-      :height="220"
-      y-grid
-    />
-    <ChartFacets v-else :facets="regionSeries" :min-panel-width="140" title="Weekly cases by region" show-title="expanded">
-      <template #default="{ facet }">
-        <LineChart
-          :title="facet.legend"
-          :series="[facet]"
-          show-legend="expanded"
-          y-tick-label-position="above"
-          :height="220"
-          y-grid
-        />
-      </template>
-    </ChartFacets>
-  </div>
+    </template>
+    <template #default="{ facet }">
+      <LineChart
+        :title="view === 'facets' ? facet[0].legend : undefined"
+        :series="facet"
+        :show-legend="view === 'facets' ? 'expanded' : 'always'"
+        y-tick-label-position="above"
+        :height="220"
+        y-grid
+      />
+    </template>
+  </ChartFacets>
 
 <template #code>
 
 ```vue
 <script setup>
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ChartFacets, LineChart, groupSeries } from "@cfasim-ui/charts";
 import { ToggleGroup } from "@cfasim-ui/components";
 
@@ -333,59 +321,39 @@ const viewOptions = [
   { value: "facets", label: "Facets" },
   { value: "overlay", label: "Overlay" },
 ];
+const facets = computed(() =>
+  view.value === "facets" ? series.map((region) => [region]) : [series],
+);
 </script>
 
 <template>
-  <div class="header">
-    <strong>Weekly cases by region</strong>
-    <ToggleGroup
-      v-model="view"
-      compact
-      label="View"
-      hide-label
-      required
-      variant="neutral"
-      :options="viewOptions"
-    />
-  </div>
-  <!-- The page states the title; the expanded view and exports draw it. -->
-  <LineChart
-    v-if="view === 'overlay'"
-    :series="series"
-    title="Weekly cases by region"
-    show-title="expanded"
-    y-tick-label-position="above"
-    y-grid
-  />
   <ChartFacets
-    v-else
-    :facets="series"
+    :facets="facets"
     :min-panel-width="140"
     title="Weekly cases by region"
-    show-title="expanded"
   >
+    <template #controls>
+      <ToggleGroup
+        v-model="view"
+        compact
+        label="View"
+        hide-label
+        required
+        variant="neutral"
+        :options="viewOptions"
+      />
+    </template>
     <template #default="{ facet }">
       <LineChart
-        :title="facet.legend"
-        :series="[facet]"
-        show-legend="expanded"
+        :title="view === 'facets' ? facet[0].legend : undefined"
+        :series="facet"
+        :show-legend="view === 'facets' ? 'expanded' : 'always'"
         y-tick-label-position="above"
         y-grid
       />
     </template>
   </ChartFacets>
 </template>
-
-<style scoped>
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5em;
-  margin-bottom: 0.5em;
-}
-</style>
 ```
 
   </template>

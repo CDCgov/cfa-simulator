@@ -42,8 +42,8 @@ export function useChartPartVisibility(
    * change. Returns nothing when there is nothing to add.
    */
   function showForExport(): Promise<() => void> | undefined {
-    if (expanded.value) return undefined;
-    const addsParts = modes.some((mode) => mode() === "expanded");
+    const addsParts =
+      !expanded.value && modes.some((mode) => mode() === "expanded");
     if (!addsParts && !options.redrawsForExport?.()) return undefined;
     exportsRunning.value++;
     const done = () => {

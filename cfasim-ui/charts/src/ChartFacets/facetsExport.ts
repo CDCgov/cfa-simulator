@@ -4,7 +4,7 @@ import { escapeCsvField } from "../_shared/seriesCsv.js";
 /**
  * One standalone svg of everything drawn as svg inside `frame` (the group's
  * text, its legend and each panel's chart), each where the page has it.
- * Icons of buttons and menus are left out.
+ * Icons of buttons, menus and controls are left out.
  */
 export function composeFacetsSvg(frame: HTMLElement): SVGSVGElement {
   const frameBox = frame.getBoundingClientRect();
@@ -18,7 +18,11 @@ export function composeFacetsSvg(frame: HTMLElement): SVGSVGElement {
   composed.setAttribute("height", String(height));
   composed.setAttribute("viewBox", `0 0 ${width} ${height}`);
   for (const svg of frame.querySelectorAll("svg")) {
-    if (svg.parentElement?.closest("svg, button, .chart-menu-trigger-area")) {
+    if (
+      svg.parentElement?.closest(
+        "svg, button, .chart-menu-trigger-area, .chart-controls",
+      )
+    ) {
       continue;
     }
     const box = svg.getBoundingClientRect();

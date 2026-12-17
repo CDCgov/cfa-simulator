@@ -81,14 +81,14 @@ const SCENARIOS = [
     name: "charts: LineChart only",
     pkg: "@cfasim-ui/charts",
     imports: ["LineChart"],
-    limit: 42 * KB,
+    limit: 43 * KB,
     lazyChunks: 0,
   },
   {
     name: "charts: BarChart only",
     pkg: "@cfasim-ui/charts",
     imports: ["BarChart"],
-    limit: 38 * KB,
+    limit: 40 * KB,
     lazyChunks: 0,
   },
   {
@@ -134,7 +134,7 @@ const CSS_LIMITS = [
   {
     name: "@cfasim-ui/charts CSS",
     path: "cfasim-ui/charts/dist/index.css",
-    limit: 18 * KB,
+    limit: 19 * KB,
   },
   {
     name: "@cfasim-ui/theme (all CSS)",

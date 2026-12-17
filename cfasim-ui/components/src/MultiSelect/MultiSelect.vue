@@ -11,6 +11,7 @@ import {
   ComboboxTrigger,
   ComboboxViewport,
 } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import { computed, nextTick, ref, watch } from "vue";
 import CheckSvg from "@material-symbols/svg-400/outlined/check.svg?component";
 import CloseSvg from "@material-symbols/svg-400/outlined/close.svg?component";
@@ -69,6 +70,8 @@ function onInputKeydown(event: KeyboardEvent) {
     remove(model.value[model.value.length - 1]);
   }
 }
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -121,7 +124,7 @@ function onInputKeydown(event: KeyboardEvent) {
           </span>
         </ComboboxTrigger>
       </ComboboxAnchor>
-      <ComboboxPortal>
+      <ComboboxPortal :to="floatTarget">
         <ComboboxContent
           class="cfasim-listbox-content cfasim-listbox-content-combobox"
           position="popper"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { camelize, computed, useAttrs, watch } from "vue";
+import { camelize, computed, useAttrs, useSlots, watch } from "vue";
 import LineChart from "../LineChart/LineChart.vue";
 import BarChart from "../BarChart/BarChart.vue";
 import Heatmap from "../Heatmap/Heatmap.vue";
@@ -84,6 +84,11 @@ function isGroupAttr(name: string): boolean {
   );
 }
 
+const slots = useSlots();
+/** The group has the `controls`, not its panels. */
+const panelSlots = () =>
+  Object.keys(slots).filter((name) => name !== "controls");
+
 const facetAttrs = computed(() => {
   const group: Record<string, unknown> = {};
   const panel: Record<string, unknown> = {};
@@ -101,12 +106,15 @@ const facetAttrs = computed(() => {
     v-if="chart?.component === 'ChartFacets'"
     v-bind="{ ...chart.props, ...facetAttrs.group }"
   >
+    <template v-if="$slots.controls" #controls>
+      <slot name="controls" />
+    </template>
     <template #default="{ facet }">
       <component
         :is="COMPONENTS[facet.component]"
         v-bind="{ ...facet.props, ...facetAttrs.panel }"
       >
-        <template v-for="(_, name) in $slots" #[name]="slotProps">
+        <template v-for="name in panelSlots()" #[name]="slotProps">
           <slot :name="name" v-bind="slotProps ?? {}" />
         </template>
       </component>

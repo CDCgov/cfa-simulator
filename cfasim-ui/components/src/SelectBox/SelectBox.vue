@@ -25,6 +25,7 @@ import {
   SelectValue,
   SelectViewport,
 } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import { computed, ref } from "vue";
 import CheckSvg from "@material-symbols/svg-400/outlined/check.svg?component";
 import CloseSvg from "@material-symbols/svg-400/outlined/close.svg?component";
@@ -136,6 +137,8 @@ function clear() {
   model.value = "";
   searchTerm.value = "";
 }
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -182,7 +185,7 @@ function clear() {
           </span>
         </ComboboxTrigger>
       </ComboboxAnchor>
-      <ComboboxPortal>
+      <ComboboxPortal :to="floatTarget">
         <ComboboxContent
           class="cfasim-listbox-content cfasim-listbox-content-combobox"
           position="popper"
@@ -237,7 +240,7 @@ function clear() {
           <SvgIcon :svg="ArrowDownSvg" :size="16" />
         </span>
       </SelectTrigger>
-      <SelectPortal>
+      <SelectPortal :to="floatTarget">
         <SelectContent
           class="cfasim-listbox-content select-content"
           position="popper"

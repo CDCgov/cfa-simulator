@@ -89,3 +89,34 @@ test("the group expands to fill the window and saves as one image of the size se
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test("controls stay usable in an expanded group, and out of its image", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/chart-facets");
+  const facets = page.getByTestId("facets-toggle");
+  await scrollIntoSettledView(facets);
+  await facets.hover();
+  await facets.getByRole("button", { name: "Chart options" }).click();
+  await page.getByRole("menuitem", { name: "Fullscreen" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Expanded charts" });
+  const panels = dialog.locator(".line-chart-wrapper");
+  const facetCount = await panels.count();
+  expect(facetCount).toBeGreaterThan(1);
+  const overlay = dialog.getByText("Overlay", { exact: true });
+  await overlay.focus();
+  await page.keyboard.press("Enter");
+  await expect(panels).toHaveCount(1);
+  await expect(overlay).toBeFocused();
+
+  await dialog.getByRole("button", { name: "Chart options" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: "Save SVG" }).click(),
+  ]);
+  let svg = "";
+  for await (const chunk of await download.createReadStream()) svg += chunk;
+  expect(svg).toContain("Weekly cases by region");
+  expect(svg).not.toContain("Overlay");
+});

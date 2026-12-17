@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed, onUpdated, provide, shallowRef, watch } from "vue";
-import {
-  chartFloatTargetKey,
-  useChartFloatTarget,
-} from "./useChartFullscreen.js";
+import { floatTargetKey } from "@cfasim-ui/shared";
+import { useChartFloatTarget } from "./useChartFullscreen.js";
 
 const props = defineProps<{
   /** Whether the chart is expanded. */
@@ -30,7 +28,7 @@ const moved = computed(() => props.open && dialogRef.value !== null);
 // The host can sit in the dialog of an expanded ChartFacets.
 const outerTarget = useChartFloatTarget();
 provide(
-  chartFloatTargetKey,
+  floatTargetKey,
   computed(() => (moved.value && dialogRef.value) || outerTarget.value),
 );
 
@@ -64,7 +62,12 @@ onUpdated(() => {
   content = dialog.firstElementChild;
   // Absent in very old browsers, where the wrapper's fixed box still covers
   // the window.
-  dialog.showModal?.();
+  if (dialog.showModal) {
+    dialog.showModal();
+    // The top layer covers the page, so in the dialog the chart only needs
+    // to be under the menus and popovers that open over it.
+    dialog.style.setProperty("--cfasim-z-fullscreen", "0");
+  }
   // The menu trigger that expanded the chart moves in with it; otherwise
   // the dialog's own choice (its first control) stands.
   if (dialog.contains(focusedBeforeMove)) focusIfPresent(focusedBeforeMove);

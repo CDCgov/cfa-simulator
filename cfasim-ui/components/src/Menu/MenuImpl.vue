@@ -6,6 +6,7 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
 } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import OptionContent from "../_internal/OptionContent.vue";
 import { useOptionLink } from "../_internal/optionLink";
 import type { MenuOption, MenuProps } from "./Menu.vue";
@@ -31,6 +32,8 @@ function itemHref(item: MenuOption) {
 function itemKey(item: MenuOption, index: number) {
   return item.value ?? index;
 }
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -43,7 +46,7 @@ function itemKey(item: MenuOption, index: number) {
         <MenuTrigger :icon="icon" :label="label" :disabled="disabled" />
       </slot>
     </DropdownMenuTrigger>
-    <DropdownMenuPortal>
+    <DropdownMenuPortal :to="floatTarget">
       <DropdownMenuContent
         class="Menu cfasim-listbox-content"
         :align="align"

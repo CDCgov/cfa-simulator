@@ -2,6 +2,12 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartControls from "../_shared/ChartControls.vue";
+import {
+  menuStyle,
+  useChartControls,
+  type ChartControlsPosition,
+} from "../_shared/chartControls.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
@@ -445,6 +451,12 @@ export interface LineChartProps extends ChartCommonProps {
    * through the data with the arrow keys. Default: `"Data points"`.
    */
   tooltipKeyboardLabel?: string;
+  /**
+   * Side of the `controls` slot. `"right"` (default) is the end of the
+   * title's line, or a row under the title and subtitle when that line has
+   * no room. `"left"` is always that row, in line with the title.
+   */
+  controlsPosition?: ChartControlsPosition;
 }
 
 const props = withDefaults(defineProps<LineChartProps>(), {
@@ -509,6 +521,11 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
+  /**
+   * Controls for the chart, such as a switch or a select, in its header.
+   * They stay with the chart when it expands, and out of its images.
+   */
+  controls?(): unknown;
   tooltip?(
     props: ChartTooltipBaseProps & {
       xLabel?: string;
@@ -669,7 +686,7 @@ const seriesPointColors = computed(() =>
 // `showTitle` and `showLegend` can keep either off the chart on the page.
 const partVisibility = useChartPartVisibility({
   // A panel's saved image has the y axis and legend it leaves to the group.
-  redrawsForExport: () => isFacet.value,
+  redrawsForExport: () => isFacet.value || controlsSize.value !== null,
 });
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
@@ -1771,6 +1788,18 @@ const yTickLabels = useYTickLabels({
   fontFamily: () => chartFontFamily.value,
 });
 
+const { size: controlsSize, controls } = useChartControls({
+  position: () => props.controlsPosition,
+  hasMenu: () =>
+    facet.isUnderMenu() || (!!menuShown.value && hasMenuItems.value),
+  isFullscreen: () => isFullscreen.value,
+  exporting: () => partVisibility.exporting.value,
+});
+/** Controls at the right are where the zoom's reset button would be. */
+const isResetUnderControls = computed(
+  () => controls.value?.position === "right",
+);
+
 /**
  * Left edge of the horizontal lines and the text over the plot: the plot's,
  * or that of the y tick labels above their lines.
@@ -2348,6 +2377,7 @@ const {
   verticalPadding,
   legendY,
   footerHeight,
+  header,
   subtitleLines,
   noteLines,
   inlineLegendLayout,
@@ -2390,6 +2420,7 @@ const {
   note: () => shownNote.value,
   noteStyle: () => chartNoteStyle.value,
   fontFamily: () => chartFontFamily.value,
+  controls: () => controls.value,
   xLabel: () => props.xLabel,
   yLabel: () => shownYLabel.value,
   debounce: () => props.debounce,
@@ -3085,6 +3116,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         :items="menuShown ? menuItems : []"
         :is-fullscreen="isFullscreen"
         :status="menuAnnouncement"
+        :style="menuStyle(header.placed, isFullscreen)"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -3097,6 +3129,25 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           (isFullscreen ? "Chart expanded to fill window" : "")
         }}
       </div>
+      <ChartControls
+        v-if="$slots.controls"
+        :placed="header.placed"
+        :position="controlsPosition"
+        :left="headerLeftX"
+        :right="textBounds.right"
+        @resize="controlsSize = $event"
+      >
+        <slot name="controls" />
+        <template #below>
+          <ChartZoomControls
+            v-if="isZoomed && isResetUnderControls"
+            reset-only
+            position="right"
+            style="--zoom-controls-inset: 4px"
+            @reset="resetZoom"
+          />
+        </template>
+      </ChartControls>
       <ChartLegendToggles
         v-if="legendToggle && legendToggleItems.length > 0"
         :items="legendToggleItems"
@@ -3141,6 +3192,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           :note-style="chartNoteStyle"
           :note-id="noteId"
           :bounds="textBounds"
+          :top="header.textTop"
           :height="totalHeight"
           :left-x="headerLeftX"
         />
@@ -3627,7 +3679,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         </g>
       </svg>
       <ChartZoomControls
-        v-if="isZoomed"
+        v-if="isZoomed && !isResetUnderControls"
         reset-only
         :position="
           facet.isUnderMenu() || (menuShown && (hasMenuItems || isFullscreen))

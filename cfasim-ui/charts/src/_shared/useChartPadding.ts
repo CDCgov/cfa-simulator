@@ -1,5 +1,6 @@
 import { computed } from "vue";
 import type { LabelStyle, LegendLayout, TitleStyle } from "./chartProps.js";
+import type { HeaderControls } from "./chartControls.js";
 import { wrapText } from "./textWrap.js";
 import { textWidthOrEstimate } from "./xAxis.js";
 
@@ -97,6 +98,98 @@ export function headerLayout(header: {
   };
 }
 
+/** Space between the title and controls on its line. */
+const CONTROLS_TITLE_GAP = 16;
+/** Space between the header's last baseline and controls under it. */
+const CONTROLS_ROW_GAP = 8;
+/** Controls that start above this are beside the menu's trigger. */
+const MENU_CORNER_HEIGHT = 40;
+/** Half the height of capitals, as a share of the font size. */
+const HALF_CAP_HEIGHT = 0.35;
+
+/** Where controls sit, in svg pixels. */
+export interface PlacedControls {
+  top: number;
+  /** Kept clear for the menu at the right. */
+  insetRight: number;
+  /** Center of the controls, when they share a line with the menu. */
+  menuCenter: number | undefined;
+}
+
+/**
+ * The title and subtitle with the chart's controls: on the title's line when
+ * they are at the right and fit there, else in a row under the text.
+ */
+export function headerWithControls(header: {
+  title: string | undefined;
+  titleStyle: TitleStyle | undefined;
+  subtitleStyle: TitleStyle | undefined;
+  /** The subtitle's lines, wrapped to leave `reserved` pixels free. */
+  wrapSubtitle: (reserved: number) => readonly string[];
+  controls: HeaderControls | null;
+  /** Width the header has, up to the plot's right edge. */
+  width: number;
+  /** Space between that edge and the svg's. */
+  paddingRight: number;
+  fontFamily: string;
+}) {
+  const { title, titleStyle, subtitleStyle, controls } = header;
+  const isRight = controls?.position === "right";
+  const besideMenu = isRight
+    ? Math.max(0, controls.menuWidth - header.paddingRight)
+    : 0;
+  const fontSize = titleStyle?.fontSize ?? TITLE_FONT_SIZE;
+
+  function fitsBesideTitle(): boolean {
+    if (!title || !isRight || (titleStyle?.align ?? "left") !== "left") {
+      return false;
+    }
+    const fontWeight = titleStyle?.fontWeight ?? TITLE_FONT_WEIGHT;
+    const font = `${fontWeight} ${fontSize}px ${header.fontFamily}`;
+    const titleWidth = Math.max(
+      ...title
+        .split("\n")
+        .map((line) => textWidthOrEstimate(line, font, fontSize)),
+    );
+    const taken = titleWidth + CONTROLS_TITLE_GAP + controls.width + besideMenu;
+    return taken <= header.width;
+  }
+
+  const isBeside = fitsBesideTitle();
+  const subtitleLines = header.wrapSubtitle(
+    isBeside ? controls!.width + CONTROLS_TITLE_GAP + besideMenu : 0,
+  );
+  const text = headerLayout({
+    title,
+    titleStyle,
+    subtitleLines,
+    subtitleStyle,
+  });
+  if (!controls) {
+    return { subtitleLines, textTop: 0, height: text.height, placed: null };
+  }
+
+  let textTop = 0;
+  let top = text.height > 0 ? text.height + CONTROLS_ROW_GAP : 0;
+  if (isBeside) {
+    const lineCenter = text.titleLineHeight - HALF_CAP_HEIGHT * fontSize;
+    textTop = Math.max(0, controls.height / 2 - lineCenter);
+    top = textTop + lineCenter - controls.height / 2;
+  }
+  const insetRight = top < MENU_CORNER_HEIGHT ? besideMenu : 0;
+  const placed: PlacedControls = {
+    top,
+    insetRight,
+    menuCenter: insetRight > 0 ? top + controls.height / 2 : undefined,
+  };
+  return {
+    subtitleLines,
+    textTop,
+    height: Math.max(textTop + text.height, top + controls.height),
+    placed,
+  };
+}
+
 /** `style` over `defaults`, which also stand in for its `undefined` fields. */
 export function mergeTextStyle<Defaults extends TitleStyle>(
   defaults: Defaults,
@@ -174,6 +267,8 @@ export interface ChartPaddingOptions {
   noteStyle?: () => TitleStyle | undefined;
   /** Font the subtitle and note are measured in to wrap them. */
   fontFamily?: () => string;
+  /** The chart's `controls` slot (`useChartControls`). */
+  controls?: () => HeaderControls | null;
   xLabel: () => string | undefined;
   yLabel: () => string | undefined;
   /**
@@ -385,36 +480,40 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     return innerW.value - scrolledOut;
   });
 
-  const wrapOptions = () => ({
-    width: textWidth.value,
-    fontFamily: opts.fontFamily?.() ?? "sans-serif",
-  });
-  const subtitleLines = computed(() =>
-    wrapStyledText(opts.subtitle?.(), {
-      ...mergeTextStyle(SUBTITLE_DEFAULTS, opts.subtitleStyle?.()),
-      ...wrapOptions(),
+  const fontFamily = () => opts.fontFamily?.() ?? "sans-serif";
+  const header = computed(() =>
+    headerWithControls({
+      title: opts.title(),
+      titleStyle: opts.titleStyle?.(),
+      subtitleStyle: opts.subtitleStyle?.(),
+      wrapSubtitle: (reserved) =>
+        wrapStyledText(opts.subtitle?.(), {
+          ...mergeTextStyle(SUBTITLE_DEFAULTS, opts.subtitleStyle?.()),
+          width: textWidth.value - reserved,
+          fontFamily: fontFamily(),
+        }),
+      controls: opts.controls?.() ?? null,
+      width: textWidth.value,
+      paddingRight: horizontalPadding.value.right,
+      fontFamily: fontFamily(),
     }),
   );
+  const subtitleLines = computed(() => header.value.subtitleLines);
   const noteLines = computed(() =>
     wrapStyledText(opts.note?.(), {
       ...mergeTextStyle(NOTE_DEFAULTS, opts.noteStyle?.()),
-      ...wrapOptions(),
+      width: textWidth.value,
+      fontFamily: fontFamily(),
     }),
   );
 
-  // Height of the title and subtitle in px. `\n` in the title creates
+  // Height of the title, subtitle and controls in px. `\n` in the title creates
   // additional lines, each adding `titleStyle.lineHeight` (default 18).
   // With neither, reserve a small top margin so the plot doesn't hug the
   // top edge.
   const titleHeight = computed(() => {
-    const header = headerLayout({
-      title: opts.title(),
-      titleStyle: opts.titleStyle?.(),
-      subtitleLines: subtitleLines.value,
-      subtitleStyle: opts.subtitleStyle?.(),
-    });
-    if (header.height === 0) return 10;
-    return header.height + TITLE_BOTTOM_GAP;
+    const { height } = header.value;
+    return height === 0 ? 10 : height + TITLE_BOTTOM_GAP;
   });
 
   const legendAtBottom = computed(() => opts.legendPosition?.() === "bottom");
@@ -508,6 +607,7 @@ export function useChartPadding(opts: ChartPaddingOptions) {
     verticalPadding,
     legendY,
     footerHeight,
+    header,
     subtitleLines,
     noteLines,
     inlineLegendLayout,

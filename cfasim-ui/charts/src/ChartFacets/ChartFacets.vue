@@ -7,6 +7,13 @@ import {
   createFacetGroup,
   FACET_LEFT_PADDING,
 } from "../_shared/chartFacets.js";
+import ChartControls from "../_shared/ChartControls.vue";
+import {
+  menuStyle,
+  MENU_CORNER_WIDTH,
+  useChartControls,
+  type ChartControlsPosition,
+} from "../_shared/chartControls.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import {
   CHART_MENU_ITEM_KEYS,
@@ -19,7 +26,7 @@ import { useChartMenu } from "../_shared/useChartMenu.js";
 import {
   CARTESIAN_LEFT_PADDING,
   CARTESIAN_RIGHT_PADDING,
-  headerLayout,
+  headerWithControls,
   mergeTextStyle,
   NOTE_BOTTOM_INSET,
   NOTE_DEFAULTS,
@@ -94,6 +101,12 @@ export interface ChartFacetsProps<Facet> {
   showSubtitle?: ChartPartVisibility;
   /** When the note is drawn, as `showTitle`. Defaults to `"always"`. */
   showNote?: ChartPartVisibility;
+  /**
+   * Side of the `controls` slot. `"right"` (default) is the end of the
+   * title's line, or a row under the title and subtitle when that line has
+   * no room. `"left"` is always that row, in line with the title.
+   */
+  controlsPosition?: ChartControlsPosition;
   /** Accessible name of the group of charts. Defaults to `title`. */
   ariaLabel?: string;
   /**
@@ -136,6 +149,11 @@ const emit = defineEmits<{
 defineSlots<{
   /** The chart for one facet. */
   default(props: { facet: Facet; index: number }): unknown;
+  /**
+   * Controls for the group, such as a switch or a select, in its header.
+   * They stay with the group when it expands, and out of its images.
+   */
+  controls?(): unknown;
 }>();
 
 const TITLE_DEFAULTS = {
@@ -153,8 +171,6 @@ const PANEL_ASPECT = 1.5;
 const MIN_PANEL_HEIGHT = 120;
 /** Drawn at until measured (server render, first pass), like a chart. */
 const FALLBACK_WIDTH = 400;
-/** Room the menu's trigger takes from the title. */
-const MENU_WIDTH = 44;
 /** Height over the panels that keeps their corners clear of that trigger. */
 const MENU_HEIGHT = 32;
 
@@ -166,7 +182,9 @@ const group = createFacetGroup({
   hasMenu: () => !!props.menu,
 });
 
-const partVisibility = useChartPartVisibility();
+const partVisibility = useChartPartVisibility({
+  redrawsForExport: () => controlsSize.value !== null,
+});
 const titleShown = partVisibility.shown(() => props.showTitle);
 const subtitleShown = partVisibility.shown(
   () => props.showSubtitle ?? props.showTitle,
@@ -292,26 +310,37 @@ function wrappedLines(
   });
 }
 
+const { size: controlsSize, controls } = useChartControls({
+  position: () => props.controlsPosition,
+  hasMenu: () => !!props.menu && hasMenuItems.value,
+  isFullscreen: () => isFullscreen.value,
+  exporting: () => partVisibility.exporting.value,
+});
+
 const header = computed(() => {
-  const menuWidth = props.menu ? MENU_WIDTH : 0;
+  const menuWidth = props.menu ? MENU_CORNER_WIDTH : 0;
   const title = wrappedLines(
     titleShown.value ? props.title : undefined,
     titleStyle.value,
     menuWidth,
   ).join("\n");
-  const subtitleLines = wrappedLines(
-    subtitleShown.value ? props.subtitle : undefined,
-    subtitleStyle.value,
-    menuWidth,
-  );
-  const { height } = headerLayout({
+  const { height, ...layout } = headerWithControls({
     title,
     titleStyle: titleStyle.value,
-    subtitleLines,
     subtitleStyle: subtitleStyle.value,
+    wrapSubtitle: (reserved) =>
+      wrappedLines(
+        subtitleShown.value ? props.subtitle : undefined,
+        subtitleStyle.value,
+        Math.max(menuWidth, reserved),
+      ),
+    controls: controls.value,
+    width: textWidth.value,
+    paddingRight: CARTESIAN_RIGHT_PADDING,
+    fontFamily: fontFamily.value,
   });
   // Room for the last line's descenders.
-  return { title, subtitleLines, height: height && height + 4 };
+  return { title, ...layout, height: height && height + 4 };
 });
 
 const note = computed(() => {
@@ -463,6 +492,7 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
         :items="menu ? menuItems : []"
         :is-fullscreen="isFullscreen"
         :status="announcement"
+        :style="menuStyle(header.placed, isFullscreen)"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -479,6 +509,16 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
         class="chart-facets-frame"
         :style="{ width: exportSize ? `${exportSize.width}px` : undefined }"
       >
+        <ChartControls
+          v-if="$slots.controls"
+          :placed="header.placed"
+          :position="controlsPosition"
+          :left="left"
+          :right="textBounds.right"
+          @resize="controlsSize = $event"
+        >
+          <slot name="controls" />
+        </ChartControls>
         <svg
           v-if="header.height > 0"
           class="chart-facets-text"
@@ -493,6 +533,7 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
             :subtitle-style="subtitleStyle"
             :note-lines="[]"
             :bounds="textBounds"
+            :top="header.textTop"
             :height="header.height"
           />
         </svg>

@@ -1,6 +1,7 @@
 import { computed } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import { formatTick } from "./axes.js";
+import type { HeaderControls } from "./chartControls.js";
 import { useChartSize } from "./useChartSize.js";
 import {
   useChartPadding,
@@ -41,6 +42,8 @@ export interface ChartFoundationOptions {
   noteStyle: () => TitleStyle | undefined;
   /** Font the chart's text renders in (`useChartFontFamily`). */
   fontFamily: () => string;
+  /** `useChartControls().controls`. */
+  controls?: () => HeaderControls | null;
   xLabel: () => string | undefined;
   yLabel: () => string | undefined;
   debounce: () => number | undefined;
@@ -184,6 +187,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     verticalPadding,
     legendY,
     footerHeight,
+    header,
     subtitleLines,
     noteLines,
     inlineLegendLayout,
@@ -199,6 +203,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     note: opts.note,
     noteStyle: opts.noteStyle,
     fontFamily: opts.fontFamily,
+    controls: opts.controls,
     xLabel: opts.xLabel,
     yLabel: opts.yLabel,
     inlineLegendLabels: opts.inlineLegendLabels,
@@ -288,6 +293,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     verticalPadding,
     legendY,
     footerHeight,
+    header,
     subtitleLines,
     noteLines,
     inlineLegendLayout,

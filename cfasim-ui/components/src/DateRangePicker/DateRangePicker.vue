@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Ref } from "vue";
 import type { DateRange } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import {
   PopoverContent,
   PopoverPortal,
@@ -319,6 +320,8 @@ function clear() {
   if (start.value) start.value = "";
   if (end.value) end.value = "";
 }
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -401,7 +404,7 @@ function clear() {
       <span class="visually-hidden" aria-live="polite">{{
         stepAnnouncement
       }}</span>
-      <PopoverPortal>
+      <PopoverPortal :to="floatTarget">
         <PopoverContent
           class="cfasim-date-picker-content"
           align="end"

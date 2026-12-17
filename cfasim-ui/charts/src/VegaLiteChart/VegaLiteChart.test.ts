@@ -76,9 +76,11 @@ describe("VegaLiteChart", () => {
         menu: false,
         "data-testid": "vl-facets",
       },
+      slots: { controls: "<button class='control'>Switch</button>" },
     });
     expect(wrapper.findAll('[data-testid="vl-facets"]')).toHaveLength(1);
     expect(wrapper.findAll('[data-testid="chart-note"]')).toHaveLength(1);
+    expect(wrapper.findAll(".control")).toHaveLength(1);
     expect(wrapper.findAll(".chart-menu-button")).toHaveLength(0);
     const panels = wrapper.findAllComponents(BarChart);
     expect(panels.map((panel) => panel.props("title"))).toEqual(["x", "y"]);

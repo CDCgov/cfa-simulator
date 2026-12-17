@@ -40,6 +40,13 @@ const dotShapeSeries = dotShapes.map((dotShape, i) => ({
   dotShape,
 }));
 
+const regionCases = {
+  north: [4, 9, 18, 31, 42, 38, 27, 15],
+  south: [2, 5, 9, 16, 24, 33, 36, 29],
+};
+const controlsRegion = ref("north");
+const controlsLog = ref(false);
+
 const regionA = [4, 9, 18, 31, 42, 38, 27, 15];
 const regionB = [1, 2, 4, 7, 11, 14, 12, 9];
 const sharedY = sharedExtent([regionA, regionB]);
@@ -2844,6 +2851,129 @@ draggable marker names its `<svg>` as a `figure` rather than an `img`, so
 assistive tech can reach the slider.
 
 ## Interaction and export
+
+### Controls
+
+The `controls` slot puts a switch, a select or anything else that changes the
+chart in its header, at the right of the title's line. They move to a row under
+the title and subtitle when that line has no room. The `compact` components from
+`@cfasim-ui/components` are sized for it.
+
+<ComponentDemo>
+  <LineChart
+    :data="regionCases[controlsRegion]"
+    title="Weekly cases"
+    subtitle="Reported to the health department"
+    x-label="Week"
+    :y-scale-type="controlsLog ? 'log' : 'linear'"
+    :height="220"
+    y-grid
+    data-testid="chart-controls"
+  >
+    <template #controls>
+      <Toggle v-model="controlsLog" compact label="Log scale" />
+      <SelectBox
+        v-model="controlsRegion"
+        compact
+        aria-label="Region"
+        :options="[
+          { value: 'north', label: 'North' },
+          { value: 'south', label: 'South' },
+        ]"
+      />
+    </template>
+  </LineChart>
+
+<template #code>
+
+```vue
+<LineChart
+  :data="cases[region]"
+  title="Weekly cases"
+  subtitle="Reported to the health department"
+  x-label="Week"
+  :y-scale-type="isLog ? 'log' : 'linear'"
+  y-grid
+>
+  <template #controls>
+    <Toggle v-model="isLog" compact label="Log scale" />
+    <SelectBox
+      v-model="region"
+      compact
+      aria-label="Region"
+      :options="[
+        { value: 'north', label: 'North' },
+        { value: 'south', label: 'South' },
+      ]"
+    />
+  </template>
+</LineChart>
+```
+
+  </template>
+</ComponentDemo>
+
+`controls-position="left"` puts them in that row always, lined up with the
+title.
+
+<ComponentDemo>
+  <LineChart
+    :data="regionCases[controlsRegion]"
+    title="Weekly cases"
+    x-label="Week"
+    :height="220"
+    y-grid
+    controls-position="left"
+    data-testid="chart-controls-left"
+  >
+    <template #controls>
+      <ToggleGroup
+        v-model="controlsRegion"
+        compact
+        required
+        variant="neutral"
+        aria-label="Region"
+        :options="[
+          { value: 'north', label: 'North' },
+          { value: 'south', label: 'South' },
+        ]"
+      />
+    </template>
+  </LineChart>
+
+<template #code>
+
+```vue
+<LineChart
+  :data="cases[region]"
+  title="Weekly cases"
+  x-label="Week"
+  y-grid
+  controls-position="left"
+>
+  <template #controls>
+    <ToggleGroup
+      v-model="region"
+      compact
+      required
+      variant="neutral"
+      aria-label="Region"
+      :options="[
+        { value: 'north', label: 'North' },
+        { value: 'south', label: 'South' },
+      ]"
+    />
+  </template>
+</LineChart>
+```
+
+  </template>
+</ComponentDemo>
+
+Controls take their room from the chart's `height`. They come along when the
+chart expands, and saved or copied images leave them out.
+[`ChartFacets`](./chart-facets#switch-between-facets-and-an-overlay) has the same
+slot for a whole group.
 
 ### Zoom
 

@@ -18,6 +18,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
 } from "reka-ui";
+import { useFloatTarget } from "../_internal/floatTarget";
 import Hint from "../Hint/Hint.vue";
 import CalendarTodaySvg from "@material-symbols/svg-400/outlined/calendar_today.svg?component";
 import ChevronLeftSvg from "@material-symbols/svg-400/outlined/chevron_left.svg?component";
@@ -210,6 +211,8 @@ function onSelect(date: DateValue | undefined) {
   model.value = formatDate(date, props.format);
   open.value = false;
 }
+
+const floatTarget = useFloatTarget();
 </script>
 
 <template>
@@ -258,7 +261,7 @@ function onSelect(date: DateValue | undefined) {
       <span class="visually-hidden" aria-live="polite">{{
         stepAnnouncement
       }}</span>
-      <PopoverPortal>
+      <PopoverPortal :to="floatTarget">
         <PopoverContent
           class="cfasim-date-picker-content"
           align="end"
