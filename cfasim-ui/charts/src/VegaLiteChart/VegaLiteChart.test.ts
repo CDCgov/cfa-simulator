@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { mount } from "@vue/test-utils";
+import BarChart from "../BarChart/BarChart.vue";
 import VegaLiteChart from "./VegaLiteChart.vue";
 import type { VegaLiteSpec } from "./vegaLite.js";
 
@@ -56,6 +57,32 @@ describe("VegaLiteChart", () => {
     expect(root.querySelectorAll('[data-testid="bar"]')).toHaveLength(2);
     expect(root.textContent).toContain("Override");
     bar.unmount();
+  });
+
+  it("draws a faceted spec as a group, splitting attrs between it and its panels", () => {
+    const wrapper = mount(VegaLiteChart, {
+      props: {
+        spec: {
+          ...barSpec,
+          encoding: { ...barSpec.encoding, column: { field: "site" } },
+        },
+        data: ["x", "y"].flatMap((site) =>
+          rows.map((row) => ({ ...row, site })),
+        ),
+      },
+      attrs: {
+        note: "Made up",
+        "value-max": 50,
+        menu: false,
+        "data-testid": "vl-facets",
+      },
+    });
+    expect(wrapper.findAll('[data-testid="vl-facets"]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-testid="chart-note"]')).toHaveLength(1);
+    expect(wrapper.findAll(".chart-menu-button")).toHaveLength(0);
+    const panels = wrapper.findAllComponents(BarChart);
+    expect(panels.map((panel) => panel.props("title"))).toEqual(["x", "y"]);
+    expect(panels.map((panel) => panel.props("valueMax"))).toEqual([50, 50]);
   });
 
   it("emits warnings once until they change, and emits error in strict mode", async () => {

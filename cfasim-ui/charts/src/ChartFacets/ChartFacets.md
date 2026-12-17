@@ -570,6 +570,8 @@ for the x axis.
 
 ## Notes
 
+- A faceted Vega-Lite spec draws its panels this way: see
+  [`VegaLiteChart`](./vega-lite-chart#facets).
 - `LineChart` and `BarChart` read the shared axes. Other charts are laid out
   in the panels, and keep their axes and their menus to themselves. The
   group's CSV leaves them out, and with a `ChoroplethMap` or a `DataTable`

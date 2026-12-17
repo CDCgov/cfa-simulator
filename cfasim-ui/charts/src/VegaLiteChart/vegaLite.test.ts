@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import type { BarChartProps } from "../BarChart/BarChart.vue";
+import type { LineChartProps } from "../LineChart/LineChart.vue";
 import { vegaLiteToChart, type VegaLiteSpec } from "./vegaLite.js";
 
 const days = ["2026-01-02", "2026-01-01", "2026-01-03"];
@@ -471,6 +473,86 @@ describe("vegaLiteToChart: Heatmap & unsupported", () => {
     expect(bad.warnings).toHaveLength(2);
   });
 
+  it("splits a faceted spec into panels on shared domains, whichever form it takes", () => {
+    const rows = [
+      { region: "N", age: "0-4", strain: "A", n: 1 },
+      { region: "N", age: "5+", strain: "B", n: 4 },
+      { region: "S", age: "5+", strain: "B", n: 2 },
+      { region: "S", age: "5+", strain: "C", n: 3 },
+    ];
+    const encoding = {
+      x: { field: "age", type: "ordinal" },
+      y: { field: "n", type: "quantitative" },
+      color: { field: "strain", type: "nominal" },
+    } as const;
+    const facetsOf = (spec: VegaLiteSpec) => {
+      const chart = vegaLiteToChart({ data: { values: rows }, ...spec });
+      if (chart.component !== "ChartFacets") throw new Error("not faceted");
+      return chart;
+    };
+    const { props, warnings } = facetsOf({
+      title: "By region",
+      mark: "bar",
+      encoding: { ...encoding, facet: { field: "region", columns: 2 } },
+    });
+    expect(warnings).toEqual([]);
+    expect(props).toMatchObject({
+      title: "By region",
+      columns: 2,
+      sharedX: true,
+      sharedY: true,
+      sharedLegend: true,
+    });
+    const [north, south] = props.facets.map(
+      (panel) => panel.props as BarChartProps,
+    );
+    expect([north.title, south.title]).toEqual(["N", "S"]);
+    // South has neither strain A nor anyone under 5.
+    expect(south.categories).toEqual(["0-4", "5+"]);
+    const looks = (panel: BarChartProps) =>
+      panel.series!.map(({ legend, color }) => [legend, color]);
+    expect(looks(south)).toEqual(looks(north));
+    expect(south.series!.map((series) => series.data)).toEqual([
+      [NaN, NaN],
+      [NaN, 2],
+      [NaN, 3],
+    ]);
+
+    const operator = facetsOf({
+      title: "By region",
+      facet: { field: "region" },
+      columns: 2,
+      spec: { mark: "bar", encoding },
+    });
+    expect(JSON.stringify(operator)).toBe(
+      JSON.stringify({ component: "ChartFacets", props, warnings }),
+    );
+
+    const grid = facetsOf({
+      mark: "point",
+      encoding: {
+        x: { field: "n", type: "quantitative" },
+        y: { field: "n", type: "quantitative" },
+        size: { field: "n", type: "quantitative", scale: { range: [0, 400] } },
+        row: { field: "region" },
+        column: { field: "strain" },
+      },
+      resolve: { scale: { y: "independent" } },
+    });
+    expect(grid.props).toMatchObject({ columns: 3, sharedY: false });
+    expect(grid.props.facets.map((panel) => panel.props.title)).toEqual([
+      "N, A",
+      "N, B",
+      "N, C",
+      "S, A",
+      "S, B",
+      "S, C",
+    ]);
+    const [radius] = (grid.props.facets[4].props as LineChartProps).series![0]
+      .dotRadius as number[];
+    expect(radius).toBeCloseTo(Math.sqrt(200 / Math.PI));
+  });
+
   it("deduplicates unsupported warnings and throws in strict mode", () => {
     const { warnings } = vegaLiteToChart(
       {
@@ -497,8 +579,8 @@ describe("vegaLiteToChart: Heatmap & unsupported", () => {
       { data: [{ t: 1, n: 2 }] },
     );
     expect(warnings).toEqual([
-      "`facet` is not supported",
       "`config` is ignored; style the chart with its props",
+      "`facet` needs a `spec` to repeat",
       "`transform` is not supported; pass rows that are ready to plot",
       "`x.timeUnit` is not applied; values are plotted as given",
       "`y.aggregate` is not applied; values are plotted as given",

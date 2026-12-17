@@ -108,11 +108,11 @@ const SCENARIOS = [
     lazyLimit: 4 * KB,
   },
   {
-    // The translator renders all three cartesian charts, so it carries them.
+    // The translator renders three charts and their facets, so it carries them.
     name: "charts: VegaLiteChart",
     pkg: "@cfasim-ui/charts/vega-lite",
     imports: ["VegaLiteChart"],
-    limit: 72 * KB,
+    limit: 77 * KB,
     lazyChunks: 0,
   },
   {

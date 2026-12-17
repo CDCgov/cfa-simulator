@@ -6,6 +6,7 @@ import type {
   BarSummaryLine,
 } from "../BarChart/BarChart.vue";
 import { stackAreas, type StackedAreaLayer } from "../LineChart/stackAreas.js";
+import type { ChartFacetsProps } from "../ChartFacets/ChartFacets.vue";
 import type { HeatmapProps } from "../Heatmap/Heatmap.vue";
 import { pivotCells } from "../Heatmap/heatmapLayout.js";
 import {
@@ -47,6 +48,9 @@ export interface VegaLiteFieldDef {
   } | null;
   legend?: { title?: string | null; format?: string } | null;
   sort?: unknown;
+  /** Panels per row, on an `encoding.facet`. */
+  columns?: number;
+  header?: Record<string, unknown> | null;
   aggregate?: unknown;
   bin?: unknown;
   timeUnit?: unknown;
@@ -76,7 +80,10 @@ export interface VegaLiteData {
   [key: string]: unknown;
 }
 
-/** A single view: a mark and its encodings, or a layer of views. */
+/**
+ * A single view (a mark and its encodings), a layer of views, or a `facet`
+ * that repeats its `spec`.
+ */
 export interface VegaLiteSpec {
   $schema?: string;
   title?: string | { text: string | string[]; subtitle?: string | string[] };
@@ -87,6 +94,17 @@ export interface VegaLiteSpec {
   mark?: string | VegaLiteMarkDef;
   encoding?: VegaLiteEncoding;
   layer?: readonly VegaLiteSpec[];
+  facet?:
+    VegaLiteFieldDef | { row?: VegaLiteFieldDef; column?: VegaLiteFieldDef };
+  /** The view that `facet` repeats. */
+  spec?: VegaLiteSpec;
+  /** Panels per row, with `facet`. */
+  columns?: number;
+  resolve?: {
+    scale?: Record<string, string>;
+    legend?: Record<string, string>;
+    axis?: Record<string, string>;
+  };
   transform?: readonly unknown[];
   params?: readonly unknown[];
   config?: unknown;
@@ -100,11 +118,20 @@ export interface VegaLiteOptions {
   strict?: boolean;
 }
 
-/** A cfasim chart to render, with what the spec asked for that it could not. */
-export type VegaLiteChart =
-  | { component: "LineChart"; props: LineChartProps; warnings: string[] }
-  | { component: "BarChart"; props: BarChartProps; warnings: string[] }
-  | { component: "Heatmap"; props: HeatmapProps; warnings: string[] };
+/** One cfasim chart to render. */
+export type VegaLitePanel =
+  | { component: "LineChart"; props: LineChartProps }
+  | { component: "BarChart"; props: BarChartProps }
+  | { component: "Heatmap"; props: HeatmapProps };
+
+/**
+ * A cfasim chart to render, with what the spec asked for that it could not.
+ * A faceted spec makes a `ChartFacets`, whose `facets` are its charts.
+ */
+export type VegaLiteChart = (
+  | VegaLitePanel
+  | { component: "ChartFacets"; props: ChartFacetsProps<VegaLitePanel> }
+) & { warnings: string[] };
 
 type Row = Record<string, unknown>;
 
@@ -120,7 +147,7 @@ const CURVES: Record<string, LineCurve> = {
  * Translate a Vega-Lite spec to a cfasim `Heatmap`, `BarChart` or
  * `LineChart`: a rect mark makes a Heatmap (a text layer becomes its cell
  * labels), a bar mark a BarChart (other layers become summary lines),
- * anything else a LineChart. Every piece of the spec outside the supported subset is
+ * anything else a LineChart. Faceted, it makes a `ChartFacets` of those. Every piece of the spec outside the supported subset is
  * skipped with a warning (or throws with `strict`). Data must arrive ready
  * to plot: transforms, aggregates, `bin: true` and `timeUnit` are not
  * applied.
@@ -135,42 +162,254 @@ export function vegaLiteToChart(
     if (!warnings.includes(msg)) warnings.push(msg);
   };
 
-  for (const key of ["facet", "repeat", "concat", "hconcat", "vconcat"]) {
+  for (const key of ["repeat", "concat", "hconcat", "vconcat"]) {
     if (spec[key] !== undefined) warn(`\`${key}\` is not supported`);
   }
   if (spec.config !== undefined) {
     warn("`config` is ignored; style the chart with its props");
   }
-  const units = flatten(spec, warn, opts.data !== undefined);
+  const view = facetedView(spec, warn);
+  const units = flatten(view, warn, opts.data !== undefined);
   const rows = (u: Unit) => opts.data ?? u.data ?? [];
+  const facets = facetFields(spec, units, warn);
 
   const { title, subtitle } = titleOf(spec.title);
-  const common = {
+  const titles = {
     ...(title !== undefined && { title }),
     ...(subtitle !== undefined && { subtitle }),
-    ...(typeof spec.width === "number" && { width: spec.width }),
-    ...(typeof spec.height === "number" && { height: spec.height }),
   };
-  if (units.some((u) => u.mark.type === "rect")) {
-    return {
-      component: "Heatmap",
-      props: { ...common, ...heatmapChart(units, rows, warn) },
-      warnings,
-    };
+  const { width, height } = view;
+  const sizes = {
+    ...(typeof width === "number" && { width }),
+    ...(typeof height === "number" && { height }),
+  };
+  if (facets.length === 0) {
+    const chart = chartOf(units, rows, { ...titles, ...sizes }, warn);
+    return { ...chart, warnings };
   }
-  const isBar = units.some((u) => u.mark.type === "bar");
-  return isBar
-    ? {
-        component: "BarChart",
-        props: { ...common, ...barChart(units, rows, warn) },
-        warnings,
-      }
-    : {
-        component: "LineChart",
-        props: { ...common, ...lineChart(units, rows, warn) },
-        warnings,
-      };
+
+  const { scale = {}, legend = {}, axis } = spec.resolve ?? {};
+  if (axis) warn("`resolve.axis` is not supported");
+  const isShared = (channel: string) => scale[channel] !== "independent";
+  const sharedUnits = withSharedDomains(units, rows, isShared, warn);
+  const allRows = units.flatMap(rows);
+  const domains = facets.map(({ field, def }) =>
+    domainOf(allRows, field, def, warn, view.encoding),
+  );
+  const panels = combinations(domains).map((values) => {
+    const panelRows = new Map(
+      sharedUnits.map((u) => [u, rowsInPanel(rows(u), facets, values)]),
+    );
+    return chartOf(
+      sharedUnits,
+      (u) => panelRows.get(u)!,
+      {
+        title: values.map(String).join(", "),
+        ...(sizes.height !== undefined && { height: sizes.height }),
+      },
+      warn,
+    );
+  });
+
+  const columns = facetColumns(spec, facets, domains);
+  return {
+    component: "ChartFacets",
+    props: {
+      ...titles,
+      facets: panels,
+      ...(columns !== undefined && { columns }),
+      // The panels fill the page, so a set width says when they wrap.
+      ...(sizes.width !== undefined && { minPanelWidth: sizes.width }),
+      sharedX: isShared("x"),
+      sharedY: isShared("y"),
+      sharedLegend:
+        isShared("color") &&
+        isShared("shape") &&
+        legend.color !== "independent" &&
+        legend.shape !== "independent",
+    },
+    warnings,
+  };
 }
+
+/** The one chart that draws `units`. */
+function chartOf(
+  units: Unit[],
+  rows: (u: Unit) => readonly Row[],
+  common: { title?: string; width?: number; height?: number },
+  warn: Warn,
+): VegaLitePanel {
+  const hasMark = (type: string) => units.some((u) => u.mark.type === type);
+  if (hasMark("rect")) {
+    const props = { ...common, ...heatmapChart(units, rows, warn) };
+    return { component: "Heatmap", props };
+  }
+  if (hasMark("bar")) {
+    const props = { ...common, ...barChart(units, rows, warn) };
+    return { component: "BarChart", props };
+  }
+  const props = { ...common, ...lineChart(units, rows, warn) };
+  return { component: "LineChart", props };
+}
+
+type FacetChannel = "facet" | "row" | "column";
+const FACET_CHANNELS: readonly FacetChannel[] = ["facet", "row", "column"];
+
+interface FacetField {
+  channel: FacetChannel;
+  field: string;
+  def: VegaLiteFieldDef;
+}
+
+/** The view a `facet` repeats, with what it inherits; else the spec itself. */
+function facetedView(spec: VegaLiteSpec, warn: Warn): VegaLiteSpec {
+  if (spec.facet === undefined) return spec;
+  const inner = spec.spec;
+  if (!inner) {
+    warn("`facet` needs a `spec` to repeat");
+    return spec;
+  }
+  if (inner.title !== undefined) {
+    warn("a `title` in a faceted `spec` is not supported");
+  }
+  return {
+    ...inner,
+    data: inner.data ?? spec.data,
+    transform: [...(spec.transform ?? []), ...(inner.transform ?? [])],
+    params: [...(spec.params ?? []), ...(inner.params ?? [])],
+  };
+}
+
+/** The fields that split the rows into panels, rows of panels first. */
+function facetFields(
+  spec: VegaLiteSpec,
+  units: readonly Unit[],
+  warn: Warn,
+): FacetField[] {
+  const operator = spec.spec ? spec.facet : undefined;
+  const isGrid = !!operator && ("row" in operator || "column" in operator);
+  let defs = spec.encoding ?? {};
+  if (operator) {
+    defs = (isGrid ? operator : { facet: operator }) as VegaLiteEncoding;
+  }
+
+  const fields: FacetField[] = [];
+  for (const channel of FACET_CHANNELS) {
+    const def = defs[channel];
+    if (units.some((u) => u.own[channel] && u.own[channel] !== def)) {
+      warn(`\`${channel}\` is only supported at the top of the spec`);
+    }
+    if (!def) continue;
+    const field = fieldOf(def, channel, warn);
+    if (!field) {
+      warn(`\`${channel}\` needs a \`field\``);
+      continue;
+    }
+    const { title: _title, ...header } = def.header ?? {};
+    if (Object.keys(header).length > 0) {
+      warn(
+        `\`${channel}.header\` is not applied; a panel's title is its value`,
+      );
+    }
+    fields.push({ channel, field, def });
+  }
+  return fields;
+}
+
+/** Panels per row, or undefined for as many as fit. */
+function facetColumns(
+  spec: VegaLiteSpec,
+  facets: readonly FacetField[],
+  domains: readonly unknown[][],
+): number | undefined {
+  // A grid keeps its shape: each of its columns is one value.
+  if (facets.length > 1) return domains[domains.length - 1].length;
+  const [{ channel, def }] = facets;
+  if (channel === "row") return 1;
+  return channel === "facet" ? (def.columns ?? spec.columns) : undefined;
+}
+
+/** Every choice of one value from each list, the last list varying fastest. */
+function combinations(lists: readonly unknown[][]): unknown[][] {
+  return lists.reduce<unknown[][]>(
+    (chosen, list) =>
+      chosen.flatMap((values) => list.map((value) => [...values, value])),
+    [[]],
+  );
+}
+
+/**
+ * The rows of one panel. A layer whose data has none of the facet fields
+ * repeats in every panel, as in Vega-Lite.
+ */
+function rowsInPanel(
+  rows: readonly Row[],
+  facets: readonly FacetField[],
+  values: readonly unknown[],
+): readonly Row[] {
+  const used = facets
+    .map(({ field }, i) => ({ field, value: values[i] }))
+    .filter(({ field }) => rows.some((r) => get(r, field) !== undefined));
+  return rows.filter((r) =>
+    used.every(({ field, value }) => get(r, field) === value),
+  );
+}
+
+/**
+ * `units` with the domain of every shared scale written into its encoding,
+ * from all the rows, so each panel gives a value the same color, size and
+ * place on the axis.
+ */
+function withSharedDomains(
+  units: Unit[],
+  rows: (u: Unit) => readonly Row[],
+  isShared: (channel: string) => boolean,
+  warn: Warn,
+): Unit[] {
+  const isBar = units.some((u) => u.mark.type === "bar");
+  const domainFor = (u: Unit, channel: string, def: VegaLiteFieldDef) => {
+    const field = def.field!;
+    if (!isDiscrete(def)) {
+      const fromZero = channel === "size" && (def.scale?.zero ?? true);
+      return def.scale?.domain ?? extentOf(rows(u), field, fromZero);
+    }
+    if (channel !== "x" && channel !== "y") {
+      return domainOf(rows(u), field, def, warn);
+    }
+    // As each chart orders its axis over several layers.
+    return isBar
+      ? withLayerValues(
+          domainOf(rows(u), field, def, warn, u.encoding),
+          units,
+          rows,
+          channel,
+        )
+      : domainOf(units.flatMap(rows), field, def, warn, u.encoding);
+  };
+  return units.map((u) => {
+    const encoding = { ...u.encoding };
+    for (const channel of SCALED_CHANNELS) {
+      const def = encoding[channel];
+      if (!def?.field || !isShared(channel)) continue;
+      // The panels share the range of a continuous axis by themselves.
+      if ((channel === "x" || channel === "y") && !isDiscrete(def)) continue;
+      const domain = domainFor(u, channel, def);
+      encoding[channel] = { ...def, scale: { ...def.scale, domain } };
+    }
+    return { ...u, encoding };
+  });
+}
+
+const SCALED_CHANNELS = [
+  "x",
+  "y",
+  "xOffset",
+  "yOffset",
+  "color",
+  "shape",
+  "size",
+  "opacity",
+] as const;
 
 type Warn = (msg: string) => void;
 
@@ -670,11 +909,14 @@ function lineChart(
   // Horizontal rules must stay on the axis, which annotations do not widen.
   const props: LineChartProps = { series, ...(areas.length && { areas }) };
   if (colorScale) props.colorScale = colorScale;
-  const firstX = series[0]?.x?.[0] ?? areas[0]?.x?.[0];
+  // The first with points: a value of a set `color` domain can have none.
+  const drawnSeries = series.find((s) => s.x?.length);
+  const drawnArea = areas.find((a) => a.x?.length);
+  const firstX = drawnSeries?.x?.[0] ?? drawnArea?.x?.[0];
   anchorRules(
     deco,
     position(firstX, axis.temporal && !axis.categories),
-    series[0]?.y?.[0] ?? areas[0]?.upper[0],
+    drawnSeries?.y?.[0] ?? drawnArea?.upper[0],
   );
   if (deco.annotations.length) props.annotations = deco.annotations;
   if (deco.intervals.length) props.intervals = deco.intervals;
@@ -893,8 +1135,8 @@ function pointStyle(
   const radius = (area: number) => Math.sqrt(area / Math.PI);
   const size = e.size;
   if (size?.field) {
-    const [lo, hi] = rangeOf(size, [9, 361]);
-    const scale = linear(rows, size.field, lo, hi, size.scale?.zero ?? true);
+    const areas = rangeOf(size, [9, 361]);
+    const scale = linear(rows, size, areas, size.scale?.zero ?? true);
     s.dotRadius = rows.map((r) => finiteOr(radius(scale(r)))) as number[];
   } else {
     const area = typeof size?.value === "number" ? size.value : mark.size;
@@ -902,8 +1144,7 @@ function pointStyle(
   }
   const opacity = e.opacity;
   if (opacity?.field) {
-    const [lo, hi] = rangeOf(opacity, [0.3, 0.8]);
-    const scale = linear(rows, opacity.field, lo, hi, false);
+    const scale = linear(rows, opacity, rangeOf(opacity, [0.3, 0.8]), false);
     s.dotOpacity = rows.map((r) => finiteOr(scale(r))) as number[];
   } else if (typeof opacity?.value === "number") {
     s.dotOpacity = opacity.value;
@@ -948,14 +1189,12 @@ function rangeOf(def: VegaLiteFieldDef, fallback: [number, number]) {
     : fallback;
 }
 
-/** A linear scale from a field's extent (from 0 with `zero`) to `[lo, hi]`. */
-function linear(
-  rows: Row[],
+/** The least and greatest of a field's numbers, reaching 0 with `zero`. */
+function extentOf(
+  rows: readonly Row[],
   field: string,
-  lo: number,
-  hi: number,
   zero: boolean,
-): (r: Row) => number {
+): [number, number] {
   let min = zero ? 0 : Infinity;
   let max = zero ? 0 : -Infinity;
   for (const r of rows) {
@@ -964,6 +1203,24 @@ function linear(
     if (v < min) min = v;
     if (v > max) max = v;
   }
+  return [min, max];
+}
+
+/**
+ * A linear scale from the channel's `scale.domain`, or else its field's
+ * extent (from 0 with `zero`), to `[lo, hi]`.
+ */
+function linear(
+  rows: readonly Row[],
+  def: VegaLiteFieldDef,
+  [lo, hi]: [number, number],
+  zero: boolean,
+): (r: Row) => number {
+  const field = def.field!;
+  const [domainMin, domainMax] = numericDomain(def);
+  const extent = extentOf(rows, field, zero);
+  const min = domainMin ?? extent[0];
+  const max = domainMax ?? extent[1];
   const span = max - min;
   return (r) => {
     const v = num(get(r, field));
