@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import type { ChartInterval } from "./intervals.js";
 
 /** Opacity of every mark outside the highlighted legend label. */
@@ -13,7 +13,7 @@ export interface LegendHighlightOptions {
   isHidden: (label: string) => boolean;
   /** Legend label of the series at an index, for marks tied to one. */
   seriesLabel: (index: number) => string | undefined;
-  /** Holds the highlighted label, for charts that share it. */
+  /** Holds the highlighted label, for charts that share and all report it. */
   state?: Ref<string | null>;
   onChange: (label: string | null) => void;
 }
@@ -32,10 +32,9 @@ export function useLegendHighlight(opts: LegendHighlightOptions) {
   const hitTargets = computed(() => !!opts.enabled() && !opts.toggle());
 
   function setHighlight(label: string | null) {
-    if (label === highlighted.value) return;
     highlighted.value = label;
-    opts.onChange(label);
   }
+  watch(highlighted, (label) => opts.onChange(label), { flush: "sync" });
 
   function dimFor(label: string | undefined): number | undefined {
     const current = highlighted.value;

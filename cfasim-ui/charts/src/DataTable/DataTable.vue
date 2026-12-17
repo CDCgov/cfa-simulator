@@ -11,6 +11,7 @@ import {
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import type { ChartMenuItem } from "../ChartMenu/ChartMenu.vue";
 import { downloadCsv } from "../ChartMenu/download.js";
+import { useFacetGuest } from "../_shared/chartFacets.js";
 import { escapeCsvField } from "../_shared/seriesCsv.js";
 
 /** Columns by name. A `null` or `undefined` cell is a missing value. */
@@ -169,6 +170,8 @@ const props = withDefaults(
     rounded: false,
   },
 );
+
+useFacetGuest({ hasMenu: () => !!props.menu, isOneSvg: false });
 
 defineSlots<{
   /** Cell templates, named by `columnConfig[column].template`. */

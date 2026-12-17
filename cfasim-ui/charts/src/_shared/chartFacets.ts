@@ -10,7 +10,7 @@ import {
   type ShallowRef,
   type WritableComputedRef,
 } from "vue";
-import type { LegendLayout } from "./chartProps.js";
+import type { ChartCommonProps } from "./chartProps.js";
 import { isFacetLegendItem, type InlineLegendItem } from "./inlineLegend.js";
 import type { resolveLabelStyle } from "./useChartPadding.js";
 
@@ -31,17 +31,24 @@ export const FACET_BOTTOM_SLACK = 10;
 /** Left padding of a panel that leaves its y axis to the row's first one. */
 export const FACET_LEFT_PADDING = 8;
 
+/** Props the group reads off a chart as they are. */
+export type FacetChartProps = Pick<
+  ChartCommonProps,
+  | "title"
+  | "ariaLabel"
+  | "menu"
+  | "legendLayout"
+  | "legendPosition"
+  | "legendToggle"
+  | "legendHighlight"
+>;
+
 /** A chart's part in the legend its group draws. */
 export interface FacetChartLegend {
   items: () => readonly InlineLegendItem[];
   labelStyle: () => ReturnType<typeof resolveLabelStyle>;
-  layout: () => LegendLayout | undefined;
-  position: () => "top" | "bottom" | undefined;
-  toggle: () => boolean | "isolate" | undefined;
-  highlight: () => boolean | undefined;
   hiddenLabels: () => readonly string[];
   setHidden: (labels: string[]) => void;
-  setHighlight: (label: string | null) => void;
   /** Reports a click on one of `items`. */
   click: (label: string) => void;
 }
@@ -71,18 +78,34 @@ export interface FacetChart {
   yCategories: () => readonly string[] | null;
   /** Blank space under the chart's axis labels, for the group's note to use. */
   bottomSlack: () => number;
-  /** Names the panel in the group's CSV. */
-  label: () => string | undefined;
   csv: () => string;
-  /** Whether the chart spends an Escape press, which then leaves the group be. */
-  usesEscape: (event: Event) => boolean;
   legend: FacetChartLegend;
+}
+
+/** A chart the group knows of, and the panel it is in. */
+export interface PanelChart extends FacetChart {
+  props: FacetChartProps;
+  panelIndex: () => number;
+}
+
+/** A chart laid out in a panel that takes no part in the shared axes. */
+export interface FacetGuest {
+  hasMenu: () => boolean;
+  /** Whether the group's image can have all of it: one svg, and no HTML. */
+  isOneSvg: boolean;
+}
+
+export interface PanelGuest extends FacetGuest {
+  panelIndex: () => number;
 }
 
 /** State the charts of one `ChartFacets` share. Extents are null when not shared. */
 export interface FacetGroup {
-  charts: ReadonlySet<FacetChart>;
-  register: (chart: FacetChart) => void;
+  /** In panel order, whatever order they mounted in. */
+  charts: ComputedRef<readonly PanelChart[]>;
+  register: (chart: PanelChart) => void;
+  guests: ReadonlySet<PanelGuest>;
+  registerGuest: (guest: PanelGuest) => void;
   sharesX: ComputedRef<boolean>;
   sharesY: ComputedRef<boolean>;
   sharesLegend: ComputedRef<boolean>;
@@ -107,7 +130,10 @@ export interface FacetGroup {
 /** A chart's place in its group. */
 export interface FacetPanel {
   group: FacetGroup;
+  index: () => number;
   showsYAxis: () => boolean;
+  /** Whether the group's menu button is over this panel's corner. */
+  isUnderMenu: () => boolean;
 }
 
 // A string, as for the chart defaults: the vega-lite entry bundles its own
@@ -122,7 +148,11 @@ export function createFacetGroup(options: {
   panelHeight: () => number | undefined;
   hasMenu: () => boolean;
 }): FacetGroup {
-  const charts = shallowReactive(new Set<FacetChart>());
+  const mounted = shallowReactive(new Set<PanelChart>());
+  const charts = computed(() =>
+    Array.from(mounted).sort((a, b) => a.panelIndex() - b.panelIndex()),
+  );
+  const guests = shallowReactive(new Set<PanelGuest>());
 
   function combinedExtent(
     isShared: () => boolean,
@@ -132,7 +162,7 @@ export function createFacetGroup(options: {
       if (!isShared()) return null;
       let min = Infinity;
       let max = -Infinity;
-      for (const chart of charts) {
+      for (const chart of charts.value) {
         const extent = extentOf(chart);
         if (!extent) continue;
         min = Math.min(min, extent.min);
@@ -149,8 +179,13 @@ export function createFacetGroup(options: {
   return {
     charts,
     register(chart) {
-      charts.add(chart);
-      onScopeDispose(() => charts.delete(chart));
+      mounted.add(chart);
+      onScopeDispose(() => mounted.delete(chart));
+    },
+    guests,
+    registerGuest(guest) {
+      guests.add(guest);
+      onScopeDispose(() => guests.delete(guest));
     },
     sharesX: computed(options.sharedX),
     sharesY: computed(options.sharedY),
@@ -161,17 +196,15 @@ export function createFacetGroup(options: {
       chart.visibleYExtent(),
     ),
     hasDateX: computed(
-      () =>
-        options.sharedX() &&
-        Array.from(charts).some((chart) => chart.hasDateX()),
+      () => options.sharedX() && charts.value.some((chart) => chart.hasDateX()),
     ),
     zoomX: shallowRef(null),
     zoomY: shallowRef(null),
     yAxisWidth: computed(() =>
-      Math.max(0, ...Array.from(charts, (chart) => chart.yAxisWidth())),
+      Math.max(0, ...charts.value.map((chart) => chart.yAxisWidth())),
     ),
     yCategoriesDiffer: computed(() => {
-      const keys = Array.from(charts, (chart) =>
+      const keys = charts.value.map((chart) =>
         JSON.stringify(chart.yCategories()),
       );
       return new Set(keys).size > 1;
@@ -179,7 +212,7 @@ export function createFacetGroup(options: {
     verticalPadding: computed(() => {
       let top = 0;
       let bottom = 0;
-      for (const chart of charts) {
+      for (const chart of charts.value) {
         const padding = chart.verticalPadding();
         if (!padding) continue;
         top = Math.max(top, padding.top);
@@ -199,8 +232,14 @@ export function provideFacetPanel(panel: FacetPanel): void {
 }
 
 /** The facet panel a chart is drawn in, if any. */
-export function useFacetPanel(): FacetPanel | undefined {
+function useFacetPanel(): FacetPanel | undefined {
   return inject(FACET_PANEL_KEY, undefined);
+}
+
+/** Tells the `ChartFacets` around a chart, if any, that it is in a panel. */
+export function useFacetGuest(guest: FacetGuest): void {
+  const panel = useFacetPanel();
+  panel?.group.registerGuest({ ...guest, panelIndex: panel.index });
 }
 
 /**
@@ -245,7 +284,10 @@ export function useFacetZoom(
  * `standsAlone` says when the chart is out of its place in the group
  * (expanded, or exported), and so draws all of itself.
  */
-export function useFacetMember(standsAlone: () => boolean) {
+export function useFacetMember(
+  props: FacetChartProps,
+  standsAlone: () => boolean,
+) {
   const panel = useFacetPanel();
   const group = panel?.group;
   const isFacet = computed(() => !!panel && !standsAlone());
@@ -255,6 +297,11 @@ export function useFacetMember(standsAlone: () => boolean) {
     group,
     isFacet,
     showsYAxis,
+    isUnderMenu: () => isFacet.value && panel!.isUnderMenu(),
+    register: (chart: FacetChart) =>
+      group?.register({ ...chart, props, panelIndex: panel!.index }),
+    /** Whether the chart has a menu: not under its group's, by default. */
+    menuShown: computed(() => props.menu ?? !group?.hasMenu.value),
     /** The group's zoom window along an axis its charts share. */
     zoomWindow: (axis: "x" | "y") => {
       if (axis === "x") return group?.sharesX.value ? group.zoomX : undefined;

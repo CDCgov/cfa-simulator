@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import type { FacetChart, FacetGroup } from "../_shared/chartFacets.js";
+import type { FacetGroup, PanelChart } from "../_shared/chartFacets.js";
 import type { InlineLegendItem } from "../_shared/inlineLegend.js";
 import {
   INLINE_LEGEND_ROW_HEIGHT,
@@ -19,10 +19,10 @@ export function useFacetsLegend(
   const entries = computed(() => {
     const byLabel = new Map<
       string,
-      { item: InlineLegendItem; chart: FacetChart }
+      { item: InlineLegendItem; chart: PanelChart }
     >();
     if (!options.shown()) return byLabel;
-    for (const chart of group.charts) {
+    for (const chart of group.charts.value) {
       for (const item of chart.legend.items()) {
         if (!byLabel.has(item.label)) byLabel.set(item.label, { item, chart });
       }
@@ -37,7 +37,7 @@ export function useFacetsLegend(
     layoutLegend(
       Array.from(entries.value.keys()),
       Math.max(0, options.width()),
-      styledBy.value?.legend.layout(),
+      styledBy.value?.props.legendLayout,
     ),
   );
 
@@ -45,7 +45,7 @@ export function useFacetsLegend(
     entries,
     styledBy,
     layout,
-    atBottom: computed(() => styledBy.value?.legend.position() === "bottom"),
+    atBottom: computed(() => styledBy.value?.props.legendPosition === "bottom"),
     /** 0 without a legend. */
     height: computed(() => layout.value.rowCount * INLINE_LEGEND_ROW_HEIGHT),
   };

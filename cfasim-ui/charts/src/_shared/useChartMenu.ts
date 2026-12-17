@@ -181,6 +181,8 @@ export interface ChartMenuOptions {
   onFullscreenChange?: (expanded: boolean) => void;
   /** Forwarded to `useChartFullscreen`: see its `skipEscape` option. */
   skipEscape?: (event: KeyboardEvent) => boolean;
+  /** Forwarded to `useChartFullscreen`: see its `nestsCharts` option. */
+  nestsCharts?: boolean;
   /** The svg to export, for a chart that is not one svg. Default: `svgRef`. */
   exportSvg?: () => SVGSVGElement | null;
   /** Forwarded to `exportMenuItems`: see `ExportMenuSource.prepare`. */
@@ -209,6 +211,7 @@ export function useChartMenu(opts: ChartMenuOptions) {
         requested: opts.fullscreenRequested,
         onChange: opts.onFullscreenChange,
         skipEscape: opts.skipEscape,
+        nestsCharts: opts.nestsCharts,
         // The size fields come with the menu: see ChartMenu's toolbar.
         sizable: () => hasMenuItems.value,
       })
@@ -289,6 +292,5 @@ export function useChartMenu(opts: ChartMenuOptions) {
     fullscreenStyle: fullscreen?.fullscreenStyle ?? computed(() => undefined),
     fullscreenHost: fullscreen?.host ?? computed(() => ({ open: false })),
     exitFullscreen: fullscreen?.exit ?? (() => {}),
-    collapsedByEscape: fullscreen?.closedByEscape ?? (() => false),
   };
 }

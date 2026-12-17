@@ -27,6 +27,7 @@ import {
   truncateLabel,
   useChartFontFamily,
   resolvePadding,
+  useFacetGuest,
   CARTESIAN_LEFT_PADDING,
   CARTESIAN_RIGHT_PADDING,
   CARTESIAN_BOTTOM_PADDING,
@@ -209,6 +210,8 @@ const props = withDefaults(defineProps<HeatmapProps>(), {
   columnLabelAngle: "auto",
   menu: true,
 });
+
+useFacetGuest({ hasMenu: () => !!props.menu, isOneSvg: true });
 
 defineOptions({ inheritAttrs: false });
 

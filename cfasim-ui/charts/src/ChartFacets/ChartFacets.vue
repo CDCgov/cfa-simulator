@@ -8,7 +8,11 @@ import {
   FACET_LEFT_PADDING,
 } from "../_shared/chartFacets.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
-import type { ChartMenuItemKey, TitleStyle } from "../_shared/chartProps.js";
+import {
+  CHART_MENU_ITEM_KEYS,
+  type ChartMenuItemKey,
+  type TitleStyle,
+} from "../_shared/chartProps.js";
 import ChartText from "../_shared/ChartText.vue";
 import { resolveCsvOverride } from "../_shared/seriesCsv.js";
 import { useChartMenu } from "../_shared/useChartMenu.js";
@@ -16,6 +20,7 @@ import {
   CARTESIAN_LEFT_PADDING,
   CARTESIAN_RIGHT_PADDING,
   headerLayout,
+  mergeTextStyle,
   NOTE_BOTTOM_INSET,
   NOTE_DEFAULTS,
   SUBTITLE_DEFAULTS,
@@ -133,6 +138,11 @@ defineSlots<{
   default(props: { facet: Facet; index: number }): unknown;
 }>();
 
+const TITLE_DEFAULTS = {
+  fontSize: 16,
+  lineHeight: 20,
+  fontWeight: TITLE_FONT_WEIGHT,
+};
 /** Space between rows of panels. */
 const ROW_GAP = 16;
 /** Space under the title and subtitle. */
@@ -145,6 +155,8 @@ const MIN_PANEL_HEIGHT = 120;
 const FALLBACK_WIDTH = 400;
 /** Room the menu's trigger takes from the title. */
 const MENU_WIDTH = 44;
+/** Height over the panels that keeps their corners clear of that trigger. */
+const MENU_HEIGHT = 32;
 
 const group = createFacetGroup({
   sharedX: () => props.sharedX,
@@ -161,9 +173,21 @@ const subtitleShown = partVisibility.shown(
 );
 const noteShown = partVisibility.shown(() => props.showNote);
 
+/** The asked-for menu items, less those the panels cannot give content to. */
+const offeredMenuItems = computed(() =>
+  (props.menuItems ?? CHART_MENU_ITEM_KEYS).filter((key) => {
+    if (key === "fullscreen") return true;
+    if (key === "csv") {
+      return props.csv !== undefined || group.charts.value.length > 0;
+    }
+    return Array.from(group.guests).every((guest) => guest.isOneSvg);
+  }),
+);
+
 const frameRef = ref<HTMLElement | null>(null);
 const {
   items: menuItems,
+  hasMenuItems,
   announcement,
   isFullscreen,
   exportSize,
@@ -172,7 +196,7 @@ const {
   exitFullscreen,
 } = useChartMenu({
   filename: () => props.filename,
-  menuItems: () => props.menuItems,
+  menuItems: () => offeredMenuItems.value,
   legacyMenuLabel: () => props.menu,
   getCsv: toCsv,
   downloadLink: () => undefined,
@@ -183,8 +207,7 @@ const {
     partVisibility.expanded.value = expanded;
     emit("update:fullscreen", expanded);
   },
-  skipEscape: (event) =>
-    Array.from(group.charts).some((chart) => chart.usesEscape(event)),
+  nestsCharts: true,
   exportSvg: () => frameRef.value && composeFacetsSvg(frameRef.value),
   prepareExport: partVisibility.showForExport,
 });
@@ -193,8 +216,11 @@ function toCsv(): string {
   return (
     resolveCsvOverride(props.csv) ??
     mergeFacetCsvs(
-      Array.from(group.charts, (chart, index) => ({
-        label: chart.label() ?? String(index + 1),
+      group.charts.value.map((chart) => ({
+        label:
+          chart.props.title ??
+          chart.props.ariaLabel ??
+          String(chart.panelIndex() + 1),
         csv: chart.csv(),
       })),
     )
@@ -212,7 +238,7 @@ const expandedHeight = computed(() =>
 );
 
 // The text lines up with the plot of the first panel, like a chart's title.
-const firstChart = computed(() => Array.from(group.charts)[0]);
+const firstChart = computed(() => group.charts.value[0]);
 const left = computed(() => firstChart.value?.headerLeft() ?? 0);
 // Wrapped by the most `left` can be: expanded, the panels' height follows
 // from the rows of text, and `left` can follow from that height.
@@ -238,20 +264,15 @@ const textBounds = computed(() => {
 });
 
 const chartDefaults = useChartDefaults(props);
-const titleStyle = computed(() => ({
-  fontSize: 16,
-  lineHeight: 20,
-  fontWeight: TITLE_FONT_WEIGHT,
-  ...chartDefaults.titleStyle.value,
-}));
-const subtitleStyle = computed(() => ({
-  ...SUBTITLE_DEFAULTS,
-  ...chartDefaults.subtitleStyle.value,
-}));
-const noteStyle = computed(() => ({
-  ...NOTE_DEFAULTS,
-  ...chartDefaults.noteStyle.value,
-}));
+const titleStyle = computed(() =>
+  mergeTextStyle(TITLE_DEFAULTS, chartDefaults.titleStyle.value),
+);
+const subtitleStyle = computed(() =>
+  mergeTextStyle(SUBTITLE_DEFAULTS, chartDefaults.subtitleStyle.value),
+);
+const noteStyle = computed(() =>
+  mergeTextStyle(NOTE_DEFAULTS, chartDefaults.noteStyle.value),
+);
 
 const textWidth = computed(
   () => width.value - leftLimit.value - CARTESIAN_RIGHT_PADDING,
@@ -304,7 +325,7 @@ const note = computed(() => {
 
 /** Pulls what follows the panels up into the blank space at their bottom. */
 const bottomSlack = computed(() => {
-  const slacks = Array.from(group.charts, (chart) => chart.bottomSlack());
+  const slacks = group.charts.value.map((chart) => chart.bottomSlack());
   return slacks.length > 0 ? Math.min(...slacks) : 0;
 });
 const hasBottomLegend = computed(
@@ -397,6 +418,23 @@ const gridTemplateColumns = computed(() => {
   return `calc(${extra}px + (100% - ${extra}px) / ${count}) repeat(${count - 1}, minmax(0, 1fr))`;
 });
 
+/** The panel whose corner the menu's trigger is over, or -1. */
+const panelUnderMenu = computed(() => {
+  if (!props.menu || !hasMenuItems.value || isFullscreen.value) return -1;
+  const headerHeight = header.value.height && header.value.height + HEADER_GAP;
+  const legendHeight = legend.atBottom.value ? 0 : legend.height.value;
+  if (headerHeight + legendHeight >= MENU_HEIGHT) return -1;
+  return Math.min(columnCount.value, props.facets.length) - 1;
+});
+
+/** Whether that panel has a menu button there too, so one has to move. */
+const needsMenuRow = computed(() =>
+  [
+    ...group.charts.value.filter((chart) => chart.props.menu),
+    ...Array.from(group.guests).filter((guest) => guest.hasMenu()),
+  ].some((chart) => chart.panelIndex() === panelUnderMenu.value),
+);
+
 const groupLabel = computed(() => props.ariaLabel ?? props.title);
 </script>
 
@@ -416,6 +454,7 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
         fullscreenStyle,
         // From the top, so panels too tall for the window scroll into reach.
         isFullscreen && { overflow: 'auto', justifyContent: 'flex-start' },
+        needsMenuRow && { paddingTop: `${MENU_HEIGHT}px` },
       ]"
     >
       <div ref="widthProbeRef" class="chart-facets-probe" />
@@ -473,7 +512,9 @@ const groupLabel = computed(() => props.ariaLabel ?? props.title);
             v-for="(facet, index) in facets"
             :key="index"
             :group="group"
+            :index="index"
             :shows-y-axis="!labelsYOnce || index % columnCount === 0"
+            :is-under-menu="index === panelUnderMenu && !needsMenuRow"
           >
             <slot :facet="facet" :index="index" />
           </ChartFacetPanel>

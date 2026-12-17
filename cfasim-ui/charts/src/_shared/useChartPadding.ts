@@ -97,6 +97,17 @@ export function headerLayout(header: {
   };
 }
 
+/** `style` over `defaults`, which also stand in for its `undefined` fields. */
+export function mergeTextStyle<Defaults extends TitleStyle>(
+  defaults: Defaults,
+  style: TitleStyle | undefined,
+): Defaults & TitleStyle {
+  const given = Object.entries(style ?? {}).filter(
+    ([, value]) => value !== undefined,
+  );
+  return { ...defaults, ...Object.fromEntries(given) };
+}
+
 /** `text` wrapped to `width`, measured in the font it draws in. */
 export function wrapStyledText(
   text: string | undefined,
@@ -380,15 +391,13 @@ export function useChartPadding(opts: ChartPaddingOptions) {
   });
   const subtitleLines = computed(() =>
     wrapStyledText(opts.subtitle?.(), {
-      ...SUBTITLE_DEFAULTS,
-      ...opts.subtitleStyle?.(),
+      ...mergeTextStyle(SUBTITLE_DEFAULTS, opts.subtitleStyle?.()),
       ...wrapOptions(),
     }),
   );
   const noteLines = computed(() =>
     wrapStyledText(opts.note?.(), {
-      ...NOTE_DEFAULTS,
-      ...opts.noteStyle?.(),
+      ...mergeTextStyle(NOTE_DEFAULTS, opts.noteStyle?.()),
       ...wrapOptions(),
     }),
   );

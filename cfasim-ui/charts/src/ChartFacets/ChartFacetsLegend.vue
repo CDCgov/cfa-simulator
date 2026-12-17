@@ -24,7 +24,7 @@ const props = defineProps<{
 }>();
 
 const { entries, styledBy, layout, height } = props.legend;
-const charts = computed(() => Array.from(props.group.charts));
+const charts = props.group.charts;
 
 const placedItems = computed(() =>
   positionLegendItems(
@@ -37,10 +37,11 @@ const placedItems = computed(() =>
 
 const toggleMode = computed(
   () =>
-    charts.value.map((chart) => chart.legend.toggle()).find(Boolean) ?? false,
+    charts.value.map((chart) => chart.props.legendToggle).find(Boolean) ??
+    false,
 );
 const isHighlighting = computed(() =>
-  charts.value.some((chart) => chart.legend.highlight()),
+  charts.value.some((chart) => chart.props.legendHighlight),
 );
 
 const { isHidden, toggle, isolate } = useLegendToggle({
@@ -67,7 +68,7 @@ function onToggle(label: string) {
 }
 
 function onHover(label: string | null) {
-  for (const chart of charts.value) chart.legend.setHighlight(label);
+  props.group.highlightedLabel.value = label;
 }
 </script>
 
