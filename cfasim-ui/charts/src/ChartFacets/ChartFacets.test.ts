@@ -2,15 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import BarChart from "../BarChart/BarChart.vue";
+import Heatmap from "../Heatmap/Heatmap.vue";
 import ChartFacets from "./ChartFacets.vue";
 import type { ChartMenuItemKey } from "../_shared/chartProps.js";
-import LineChart, { type LineChartProps } from "../LineChart/LineChart.vue";
+import LineChart, {
+  type AreaSection,
+  type LineChartProps,
+} from "../LineChart/LineChart.vue";
 
 // The group measures its width, which happy-dom leaves at 0.
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 async function mountFacets(
   panels: Partial<LineChartProps>[],
@@ -109,10 +116,21 @@ describe("ChartFacets", () => {
     const [filled, empty] = dates.tickLabels("x");
     expect(filled.length).toBeGreaterThan(0);
     expect(empty).toEqual(filled);
+
+    // The axis runs past the shorter panel's labels, which end where it does.
+    const labeled = await mountFacets([
+      { data: [1, 2], xLabels: ["W1", "W2"] },
+      { data: [1, 2, 3], xLabels: ["W1", "W2", "W3"] },
+    ]);
+    expect(labeled.tickLabels("x")).toEqual([
+      ["W1", "W2"],
+      ["W1", "W2", "W3"],
+    ]);
   });
 
   it("draws one legend whose toggles reach every panel", async () => {
     const updates: string[][] = [];
+    const hovers: (string | null)[] = [];
     const panel = (values: number[], other: string) => ({
       series: [
         { y: values, legend: "Cases" },
@@ -120,6 +138,7 @@ describe("ChartFacets", () => {
       ],
       legendToggle: true,
       "onUpdate:hiddenSeries": (hidden: string[]) => updates.push(hidden),
+      onLegendHover: (label: string | null) => hovers.push(label),
     });
     const { wrapper } = await mountFacets([
       panel([1, 2], "Deaths"),
@@ -136,6 +155,8 @@ describe("ChartFacets", () => {
       "Deaths",
       "Tests",
     ]);
+    await buttons()[2].trigger("mouseenter");
+    expect(hovers).toEqual(["Tests", "Tests", "Tests"]);
     await buttons()[0].trigger("click");
     expect(lineCounts()).toEqual([1, 1, 1]);
     expect(buttons()[0].attributes("aria-pressed")).toBe("false");
@@ -257,5 +278,133 @@ describe("ChartFacets", () => {
     await toggles[0].trigger("click");
     expect(wrapper.findAll('[data-testid="bar"]')).toHaveLength(0);
     expect(wrapper.findAll('[data-testid="line"]')).toHaveLength(0);
+  });
+
+  it("zooms bars to the whole categories a line panel's window covers", async () => {
+    const values = [1, 2, 3, 4, 5, 6];
+    const wrapper = mount(ChartFacets, {
+      props: { facets: ["bar", "line"] },
+      slots: {
+        default: ({ facet }: { facet: unknown }) =>
+          facet === "bar"
+            ? h(BarChart, {
+                width: 600,
+                y: values,
+                categories: ["a", "b", "c", "d", "e", "f"],
+                zoom: true,
+              })
+            : h(LineChart, { width: 600, data: values, zoom: true }),
+      },
+    });
+    await nextTick();
+    const overlay = wrapper
+      .findComponent(LineChart)
+      .find('[data-testid="chart-overlay"]');
+    const at = (clientX: number) => ({
+      clientX,
+      clientY: 60,
+      button: 0,
+      pointerId: 1,
+      pointerType: "mouse",
+    });
+    await overlay.trigger("pointerdown", at(200));
+    window.dispatchEvent(new MouseEvent("pointermove", at(400)));
+    window.dispatchEvent(new MouseEvent("pointerup", at(400)));
+    await nextTick();
+    expect(
+      wrapper
+        .findAll('[data-testid="category-tick"]')
+        .map((tick) => tick.text()),
+    ).toEqual(["c", "d"]);
+  });
+
+  it("names the panels by position, whatever order their charts mount in", async () => {
+    const saved: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      saved.push(blob as Blob);
+      return "blob:csv";
+    });
+    const wrapper = mount(ChartFacets, {
+      props: { facets: [null, [20]], menuItems: ["csv"] },
+      slots: {
+        default: ({ facet }: { facet: unknown }) =>
+          facet ? h(LineChart, { data: facet as number[] }) : "Loading",
+      },
+    });
+    await wrapper.setProps({ facets: [[10], [20]] });
+    await wrapper.find(".chart-menu-button").trigger("click");
+    expect((await saved[0].text()).split("\n").slice(1)).toEqual([
+      "1,0,10",
+      "2,0,20",
+    ]);
+  });
+
+  it("expands to rows that fit, with the labels under their area sections", async () => {
+    class FakeResizeObserver {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const contentRect = { width: 1000, height: 600 };
+        queueMicrotask(() =>
+          this.callback(
+            [{ target, contentRect } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          ),
+        );
+      }
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const expandedHeights = async (areaSections?: AreaSection[]) => {
+      const wrapper = mount(ChartFacets, {
+        props: { facets: [1, 2], columns: 1, fullscreen: true },
+        slots: {
+          default: () => h(LineChart, { data: [1, 2, 3], areaSections }),
+        },
+      });
+      for (let pass = 0; pass < 4; pass++) await nextTick();
+      return wrapper
+        .findAll(".line-chart-wrapper > svg")
+        .map((svg) => Number(svg.attributes("height")));
+    };
+    const heights = await expandedHeights();
+    expect(heights).toEqual([292, 292]);
+    expect(
+      await expandedHeights([{ startIndex: 0, endIndex: 1, label: "Wave" }]),
+    ).toEqual(heights);
+  });
+
+  it("collapses an expanded panel before the group, and offers no CSV without data for it", async () => {
+    const collapsed: string[] = [];
+    const wrapper = mount(ChartFacets, {
+      props: {
+        facets: [false],
+        fullscreen: true,
+        menuItems: ["csv"],
+        "onUpdate:fullscreen": (isOpen: boolean) => {
+          if (!isOpen) collapsed.push("group");
+        },
+      },
+      slots: {
+        default: ({ facet }: { facet: unknown }) =>
+          h(Heatmap, {
+            rows: ["a"],
+            columns: ["b"],
+            data: [[1]],
+            menu: false,
+            fullscreen: facet as boolean,
+            "onUpdate:fullscreen": (isOpen: boolean) => {
+              if (!isOpen) collapsed.push("panel");
+            },
+          }),
+      },
+    });
+    await wrapper.setProps({ facets: [true] });
+    expect(wrapper.findAll('[aria-label="Download CSV"]')).toHaveLength(0);
+    const pressEscape = () =>
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    pressEscape();
+    expect(collapsed).toEqual(["panel"]);
+    pressEscape();
+    expect(collapsed).toEqual(["panel", "group"]);
   });
 });

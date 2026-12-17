@@ -4,12 +4,16 @@ import { provideFacetPanel, type FacetGroup } from "../_shared/chartFacets.js";
 /** One cell of a `ChartFacets`: tells the chart inside where it sits. */
 const props = defineProps<{
   group: FacetGroup;
+  index: number;
   showsYAxis: boolean;
+  isUnderMenu: boolean;
 }>();
 
 provideFacetPanel({
   group: props.group,
+  index: () => props.index,
   showsYAxis: () => props.showsYAxis,
+  isUnderMenu: () => props.isUnderMenu,
 });
 </script>
 

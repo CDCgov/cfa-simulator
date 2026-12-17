@@ -88,6 +88,7 @@ import {
 } from "./canvasLayer.js";
 import {
   useChartFullscreen,
+  useFacetGuest,
   isTouchDevice,
   ChartZoomControls,
   parseRgb,
@@ -6055,6 +6056,7 @@ const shownSubtitle = computed(() =>
 );
 const shownNote = computed(() => (noteShown.value ? props.note : undefined));
 
+useFacetGuest({ hasMenu: () => !!props.menu, isOneSvg: false });
 const fullscreen = useChartFullscreen({
   target: () => props.fullscreenTarget,
   requested: () => props.fullscreen,

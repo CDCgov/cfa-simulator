@@ -571,7 +571,9 @@ for the x axis.
 ## Notes
 
 - `LineChart` and `BarChart` read the shared axes. Other charts are laid out
-  in the panels and keep their axes to themselves.
+  in the panels, and keep their axes and their menus to themselves. The
+  group's CSV leaves them out, and with a `ChoroplethMap` or a `DataTable`
+  inside, the group offers no image to save or copy.
 - A shared range covers every panel's data, and the limits set on the charts
   (`y-min`, `value-max`). Categories are not merged: each panel draws the ones
   it is given. Hiding a series from one panel's legend refits all of them.

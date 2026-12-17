@@ -51,6 +51,7 @@ describe("useChartPadding", () => {
       title: () => "Title",
       // Wider than the 340px plot at the estimated 7.2px a character.
       subtitle: () => "word ".repeat(12).trim(),
+      subtitleStyle: () => ({ fontSize: undefined }),
       note: () => "Source: one\nSecond line",
     });
     expect(chart.subtitleLines.value).toHaveLength(2);

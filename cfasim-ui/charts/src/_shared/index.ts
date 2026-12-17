@@ -159,4 +159,5 @@ export {
   shiftExtent,
   useFacetMember,
   useFacetZoom,
+  useFacetGuest,
 } from "./chartFacets.js";

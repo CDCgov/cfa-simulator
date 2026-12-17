@@ -103,6 +103,7 @@ import {
   type LineCurve,
   useYTickLabels,
   CARTESIAN_LEFT_PADDING,
+  resolvePadding,
   FACET_BOTTOM_SLACK,
   shiftExtent,
   useFacetMember,
@@ -473,10 +474,10 @@ const {
 } = useChartCommon(props);
 
 const facet = useFacetMember(
+  props,
   () => isFullscreen.value || partVisibility.exporting.value,
 );
-const { group: facetGroup, isFacet, showsYAxis } = facet;
-const menuShown = computed(() => props.menu ?? !facetGroup?.hasMenu.value);
+const { group: facetGroup, isFacet, showsYAxis, menuShown } = facet;
 const shownYLabel = computed(() =>
   showsYAxis.value ? props.yLabel : undefined,
 );
@@ -1887,8 +1888,10 @@ const xTickItems = computed(() => {
     const lo = Math.ceil(xMin);
     const hi = Math.floor(xMax);
     const step = Math.max(1, Math.round((hi - lo) / targetTicks));
+    // In a facet, the axis can run past this chart's labels.
+    const lastLabeled = Math.min(hi, len - 1);
     values = [];
-    for (let i = lo; i <= hi; i += step) values.push(i);
+    for (let i = lo; i <= lastLabeled; i += step) values.push(i);
   } else {
     values = computeTickValues({
       min: xMin,
@@ -2303,9 +2306,10 @@ const maxMarkerLabelHeight = computed(() => {
  */
 const markerLabelRight = computed(() => {
   const plotRight = padding.value.left + innerW.value;
-  if (!menuShown.value || menuItems.value.length === 0 || isFullscreen.value) {
-    return plotRight;
-  }
+  const hasMenuCorner =
+    facet.isUnderMenu() ||
+    (menuShown.value && menuItems.value.length > 0 && !isFullscreen.value);
+  if (!hasMenuCorner) return plotRight;
   const rowTop =
     padding.value.top - props.markerLabelGap - maxMarkerLabelHeight.value;
   if (rowTop >= MENU_CORNER.height) return plotRight;
@@ -2372,10 +2376,13 @@ const {
   fullscreenStyle,
   fullscreenHost,
   exitFullscreen,
-  usedEscape,
 } = useChartFoundation({
   width: () => props.width,
-  height: () => facetGroup?.panelHeight.value ?? props.height,
+  height: () => {
+    const panelHeight = facetGroup?.panelHeight.value;
+    if (panelHeight === undefined) return props.height;
+    return panelHeight - sectionLabels.value.extraHeight;
+  },
   title: () => shownTitle.value,
   titleStyle: () => chartTitleStyle.value,
   subtitle: () => shownSubtitle.value,
@@ -2418,7 +2425,7 @@ const {
   },
 });
 
-facetGroup?.register({
+facet.register({
   xExtent: () => shiftExtent(ownXExtent.value, xDisplayOffset.value),
   yExtent: () => ownYExtent.value,
   visibleYExtent: () => ownVisibleYExtent.value,
@@ -2426,7 +2433,8 @@ facetGroup?.register({
   yAxisWidth: () => yTickLabels.leftPadding.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
   headerLeft: () => headerLeftX.value,
-  headerLeftLimit: () => CARTESIAN_LEFT_PADDING.withYLabel,
+  headerLeftLimit: () =>
+    CARTESIAN_LEFT_PADDING.withYLabel + resolvePadding(props.chartPadding).left,
   yCategories: () => null,
   bottomSlack: () => {
     const isFilled =
@@ -2436,19 +2444,12 @@ facetGroup?.register({
       (props.legendPosition === "bottom" && inlineLegendItems.value.length > 0);
     return isFilled ? 0 : FACET_BOTTOM_SLACK;
   },
-  label: () => props.title ?? props.ariaLabel,
   csv: toCsv,
-  usesEscape: (event) => isFullscreen.value || usedEscape(event),
   legend: {
     items: () => allLegendItems.value.filter(isFacetLegendItem),
     labelStyle: () => legendResolved.value,
-    layout: () => props.legendLayout,
-    position: () => props.legendPosition,
-    toggle: () => props.legendToggle,
-    highlight: () => props.legendHighlight,
     hiddenLabels: () => hiddenLabels.value,
     setHidden,
-    setHighlight,
     click: (label) => emit("legendClick", label),
   },
 });
@@ -3629,7 +3630,9 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
         v-if="isZoomed"
         reset-only
         :position="
-          menuShown && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
+          facet.isUnderMenu() || (menuShown && (hasMenuItems || isFullscreen))
+            ? 'beside-menu'
+            : 'right'
         "
         :is-fullscreen="isFullscreen"
         @reset="resetZoom"

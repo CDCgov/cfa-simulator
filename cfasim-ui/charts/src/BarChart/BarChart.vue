@@ -516,10 +516,10 @@ const {
 } = useChartCommon(props);
 
 const facet = useFacetMember(
+  props,
   () => isFullscreen.value || partVisibility.exporting.value,
 );
-const { group: facetGroup, isFacet, showsYAxis } = facet;
-const menuShown = computed(() => props.menu ?? !facetGroup?.hasMenu.value);
+const { group: facetGroup, isFacet, showsYAxis, menuShown } = facet;
 const shownYLabel = computed(() =>
   showsYAxis.value ? props.yLabel : undefined,
 );
@@ -894,8 +894,9 @@ const visibleRange = computed(() => {
   }
   const z = props.zoom ? zoomRange.value : null;
   if (!z) return full;
-  const start = Math.max(full.start, z.min);
-  const end = Math.min(full.end, z.max);
+  // Whole categories: a line chart in the same facets zooms to any x.
+  const start = Math.max(full.start, Math.round(z.min));
+  const end = Math.min(full.end, Math.round(z.max));
   return end >= start ? { start, end } : full;
 });
 
@@ -2237,7 +2238,6 @@ const {
   fullscreenStyle,
   fullscreenHost,
   exitFullscreen,
-  usedEscape,
 } = useChartFoundation({
   width: () => props.width,
   height: () => facetGroup?.panelHeight.value ?? props.height,
@@ -2306,7 +2306,7 @@ const lineLeftX = computed(() =>
   isVertical.value ? headerLeftX.value : padding.value.left,
 );
 
-facetGroup?.register({
+facet.register({
   xExtent: () => (isVertical.value ? positionExtent() : ownFacetValues()),
   yExtent: () => (isVertical.value ? ownFacetValues() : positionExtent()),
   visibleYExtent: () => {
@@ -2319,7 +2319,10 @@ facetGroup?.register({
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
   headerLeft: () => headerLeftX.value,
   headerLeftLimit: () =>
-    isVertical.value ? CARTESIAN_LEFT_PADDING.withYLabel : headerLeftX.value,
+    isVertical.value
+      ? CARTESIAN_LEFT_PADDING.withYLabel +
+        resolvePadding(props.chartPadding).left
+      : headerLeftX.value,
   yCategories: () =>
     isVertical.value || continuous.value ? null : categoryLabels.value,
   bottomSlack: () => {
@@ -2329,19 +2332,12 @@ facetGroup?.register({
       (props.legendPosition === "bottom" && inlineLegendItems.value.length > 0);
     return isFilled ? 0 : FACET_BOTTOM_SLACK;
   },
-  label: () => props.title ?? props.ariaLabel,
   csv: toCsv,
-  usesEscape: (event) => isFullscreen.value || usedEscape(event),
   legend: {
     items: () => allLegendItems.value.filter(isFacetLegendItem),
     labelStyle: () => legendResolved.value,
-    layout: () => props.legendLayout,
-    position: () => props.legendPosition,
-    toggle: () => props.legendToggle,
-    highlight: () => props.legendHighlight,
     hiddenLabels: () => hiddenLabels.value,
     setHidden,
-    setHighlight,
     click: (label) => emit("legendClick", label),
   },
 });
@@ -3162,7 +3158,9 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         v-if="isZoomed"
         reset-only
         :position="
-          menuShown && (hasMenuItems || isFullscreen) ? 'beside-menu' : 'right'
+          facet.isUnderMenu() || (menuShown && (hasMenuItems || isFullscreen))
+            ? 'beside-menu'
+            : 'right'
         "
         :is-fullscreen="isFullscreen"
         @reset="resetZoom"

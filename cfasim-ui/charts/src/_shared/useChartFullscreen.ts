@@ -2,7 +2,9 @@ import {
   computed,
   inject,
   onMounted,
+  onScopeDispose,
   onUnmounted,
+  provide,
   ref,
   watch,
   type ComputedRef,
@@ -92,9 +94,20 @@ function unlockViewportZoom() {
  * expanded that is its modal dialog: anything outside one is inert and
  * painted under it. ChartFullscreenHost provides it.
  */
-export const chartFloatTargetKey: InjectionKey<
-  ComputedRef<string | HTMLElement>
-> = Symbol("chartFloatTarget");
+export const chartFloatTargetKey =
+  // A string, as for the chart defaults: the vega-lite entry bundles its own
+  // copy of this module.
+  "cfasim-ui:chart-float-target" as unknown as InjectionKey<
+    ComputedRef<string | HTMLElement>
+  >;
+
+type UsesEscape = (event: KeyboardEvent) => boolean;
+
+/** Adds a chart to those asked about an Escape before what is around it. */
+const NESTED_ESCAPES_KEY =
+  "cfasim-ui:nested-escapes" as unknown as InjectionKey<
+    (usesEscape: UsesEscape) => void
+  >;
 
 const BODY = computed<string | HTMLElement>(() => "body");
 
@@ -125,6 +138,8 @@ export interface ChartFullscreenOptions {
    * chart's tooltip, so the chart stays expanded on that press.
    */
   skipEscape?: (event: KeyboardEvent) => boolean;
+  /** Whether this holds charts, whose use of an Escape press comes first. */
+  nestsCharts?: boolean;
   /**
    * Whether the expanded chart shows the toolbar's size fields. Without
    * them it fills the window, since a remembered size could not be changed.
@@ -220,8 +235,23 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
   // alone too.
   let escapeSkipped = false;
 
+  const escapes = new WeakSet<Event>();
+  const nested = new Set<UsesEscape>();
+  // `escapes`, for when this chart has already collapsed on the press.
+  const addToOuter = inject(NESTED_ESCAPES_KEY, undefined);
+  addToOuter?.(
+    (e) => isFullscreen.value || escapes.has(e) || !!opts.skipEscape?.(e),
+  );
+  if (opts.nestsCharts) {
+    provide(NESTED_ESCAPES_KEY, (usesEscape) => {
+      nested.add(usesEscape);
+      onScopeDispose(() => nested.delete(usesEscape));
+    });
+  }
+
   function skipEscape(e: KeyboardEvent): boolean {
     if (opts.skipEscape?.(e)) return true;
+    if (Array.from(nested).some((usesEscape) => usesEscape(e))) return true;
     // Skip when Esc is closing a menu/dialog layered on top of us so we
     // don't collapse the chart at the same time. Reka's dropdown menu
     // uses a document-level Esc listener and doesn't call preventDefault,
@@ -231,12 +261,6 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
       t instanceof Element &&
       t.closest('[role="menu"], [role="dialog"]') !== null
     );
-  }
-
-  const escapes = new WeakSet<Event>();
-  /** Whether `event` is an Escape press that collapsed this chart. */
-  function closedByEscape(event: Event): boolean {
-    return escapes.has(event);
   }
 
   function onKey(e: KeyboardEvent) {
@@ -419,6 +443,5 @@ export function useChartFullscreen(opts: ChartFullscreenOptions = {}) {
     exportSize,
     fullscreenStyle,
     host,
-    closedByEscape,
   };
 }
