@@ -126,6 +126,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     fullscreenStyle,
     fullscreenHost,
     exitFullscreen,
+    collapsedByEscape,
   } = useChartMenu({
     filename: opts.filename,
     menuItems: opts.menuItems,
@@ -315,6 +316,9 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     fullscreenStyle,
     fullscreenHost,
     exitFullscreen,
+    /** Whether this chart spent an Escape press, on its tooltip or itself. */
+    usedEscape: (event: Event) =>
+      closedByEscape(event) || collapsedByEscape(event),
   };
 }
 

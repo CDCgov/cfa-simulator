@@ -23,4 +23,9 @@ provideFacetPanel({
 .chart-facet {
   min-width: 0;
 }
+
+/* Inline, an svg leaves a gap under it that an expanded group has no room for. */
+.chart-facet :deep(.chart-wrapper > svg) {
+  display: block;
+}
 </style>

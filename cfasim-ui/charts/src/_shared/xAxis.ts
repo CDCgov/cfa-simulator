@@ -126,7 +126,7 @@ export function tickLabelsFit(
  * fallback face no longer match the painted glyphs.
  */
 export function useChartFontFamily(
-  svg: () => SVGSVGElement | null | undefined,
+  svg: () => Element | null | undefined,
 ): Ref<string> {
   const family = ref("sans-serif");
   const read = () => {

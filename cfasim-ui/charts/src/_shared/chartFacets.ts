@@ -62,6 +62,13 @@ export interface FacetChart {
   verticalPadding: () => FacetVerticalPadding | null;
   /** Left edge of the text over the plot. */
   headerLeft: () => number;
+  /** Blank space under the chart's axis labels, for the group's note to use. */
+  bottomSlack: () => number;
+  /** Names the panel in the group's CSV. */
+  label: () => string | undefined;
+  csv: () => string;
+  /** Whether the chart spends an Escape press, which then leaves the group be. */
+  usesEscape: (event: Event) => boolean;
   legend: FacetChartLegend;
 }
 
@@ -80,6 +87,10 @@ export interface FacetGroup {
   zoomY: ShallowRef<FacetExtent | null>;
   yAxisWidth: ComputedRef<number>;
   verticalPadding: ComputedRef<FacetVerticalPadding>;
+  /** Height each chart draws at while the group is expanded. */
+  panelHeight: ComputedRef<number | undefined>;
+  /** Whether the group has a menu, so its charts need none by default. */
+  hasMenu: ComputedRef<boolean>;
   hiddenLabels: ShallowRef<string[]>;
   highlightedLabel: ShallowRef<string | null>;
 }
@@ -99,6 +110,8 @@ export function createFacetGroup(options: {
   sharedX: () => boolean;
   sharedY: () => boolean;
   sharedLegend: () => boolean;
+  panelHeight: () => number | undefined;
+  hasMenu: () => boolean;
 }): FacetGroup {
   const charts = shallowReactive(new Set<FacetChart>());
 
@@ -159,6 +172,8 @@ export function createFacetGroup(options: {
       }
       return { top, bottom };
     }),
+    panelHeight: computed(options.panelHeight),
+    hasMenu: computed(options.hasMenu),
     hiddenLabels: shallowRef([]),
     highlightedLabel: shallowRef(null),
   };

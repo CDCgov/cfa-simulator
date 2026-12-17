@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import ChartFacets from "./ChartFacets.vue";
+import type { ChartMenuItemKey } from "../_shared/chartProps.js";
 import LineChart, { type LineChartProps } from "../LineChart/LineChart.vue";
 
 // The group measures its width, which happy-dom leaves at 0.
@@ -17,6 +18,9 @@ async function mountFacets(
     sharedX?: boolean;
     sharedY?: boolean;
     sharedLegend?: boolean;
+    title?: string;
+    note?: string;
+    menuItems?: ChartMenuItemKey[];
   } = {},
 ) {
   const wrapper = mount(ChartFacets, {
@@ -140,5 +144,43 @@ describe("ChartFacets", () => {
 
     await wrapper.setProps({ sharedLegend: false });
     expect(buttons()).toHaveLength(6);
+  });
+
+  it("has one menu and one title for the group, and stacks the panels' CSVs", async () => {
+    const saved: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      saved.push(blob as Blob);
+      return "blob:csv";
+    });
+    const { wrapper } = await mountFacets(
+      [
+        {
+          title: "Under 5, urban",
+          menu: undefined,
+          series: [{ y: [1, 2], legend: "Cases" }],
+        },
+        {
+          menu: undefined,
+          series: [
+            { y: [3], legend: "Deaths" },
+            { y: [4], legend: "Cases" },
+          ],
+        },
+      ],
+      { title: "By age", note: "Simulated", menuItems: ["csv"] },
+    );
+    expect(wrapper.find('[role="group"]').attributes("aria-label")).toBe(
+      "By age",
+    );
+    expect(wrapper.find('[data-testid="chart-note"]').text()).toBe("Simulated");
+    const menuButtons = wrapper.findAll(".chart-menu-button");
+    expect(menuButtons).toHaveLength(1);
+    await menuButtons[0].trigger("click");
+    expect((await saved[0].text()).split("\n")).toEqual([
+      "facet,index,Cases,Deaths",
+      '"Under 5, urban",0,1,',
+      '"Under 5, urban",1,2,',
+      "2,0,4,3",
+    ]);
   });
 });

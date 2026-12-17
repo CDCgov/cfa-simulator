@@ -72,7 +72,25 @@ const regionSeries = groupSeries({
   group: rows.map((row) => row.region),
 });
 const view = ref("facets");
+const viewOptions = [
+  { value: "facets", label: "Facets" },
+  { value: "overlay", label: "Overlay" },
+];
 </script>
+
+<style scoped>
+.facets-demo-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-bottom: 0.5em;
+}
+.facets-demo-view {
+  --input-height: 1.75rem;
+}
+</style>
 
 # ChartFacets
 
@@ -94,7 +112,15 @@ week, against the same epidemic without one (dashed). The y tick labels sit
 leaves more of a small panel to its plot.
 
 <ComponentDemo>
-  <ChartFacets :facets="scenarios" :min-panel-width="130" aria-label="Infections by intervention start" data-testid="facets-shared">
+  <ChartFacets
+    :facets="scenarios"
+    :min-panel-width="130"
+    title="Starting an intervention earlier lowers the peak"
+    subtitle="New infections per 1,000 people each week, by the week the intervention starts"
+    note="Simulated epidemics. The intervention cuts transmission by 35% from the dotted line on. Bands show 20% either side."
+    filename="intervention-start"
+    data-testid="facets-shared"
+  >
     <template #default="{ facet }">
       <LineChart
         :title="facet.label"
@@ -104,7 +130,6 @@ leaves more of a small panel to its plot.
         :x-ticks="[0, 15, 30]"
         curve="monotone"
         :height="200"
-        :menu="false"
         y-tick-label-position="above"
         tooltip-trigger="hover"
         :tooltip-title="(week) => `Week ${week}`"
@@ -172,7 +197,10 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
   <ChartFacets
     :facets="scenarios"
     :min-panel-width="130"
-    aria-label="Infections by intervention start"
+    title="Starting an intervention earlier lowers the peak"
+    subtitle="New infections per 1,000 people each week, by the week the intervention starts"
+    note="Simulated epidemics. The intervention cuts transmission by 35% from the dotted line on. Bands show 20% either side."
+    filename="intervention-start"
   >
     <template #default="{ facet }">
       <LineChart
@@ -183,7 +211,6 @@ const scenarios = [4, 6, 8, 10].map((startWeek) => {
         :x-ticks="[0, 15, 30]"
         curve="monotone"
         :height="200"
-        :menu="false"
         y-tick-label-position="above"
         tooltip-trigger="hover"
         :tooltip-title="(week) => `Week ${week}`"
@@ -206,7 +233,30 @@ charts' `legend-position`, `legend-layout`, `legend-toggle` and
 `legend-highlight` apply to it: in the demo above, clicking an item hides that
 series in every panel. Set `:shared-legend="false"` to give each panel a
 legend, or `show-legend="expanded"` on the charts for none. Items that describe
-one panel's data, such as a color scale, stay in that panel.
+one panel's data, such as a color scale, stay in that panel. `legend-gap` sets
+the space between the legend and the panels.
+
+### Title, subtitle and note
+
+`title` and `subtitle` go over the legend, and `note` under the panels. They
+wrap to the group's width, and `\n` forces a line break. `titleStyle`,
+`subtitleStyle` and `noteStyle` take the same
+[`TitleStyle`](./line-chart) as a chart's. Each chart keeps its `title` as the
+heading of its panel. `note-gap` sets the space over the note. `show-title="expanded"` leaves the title off the page and
+draws it in the expanded view and the saved images, for a page that states it
+itself, as in the next example.
+
+### Menu and export
+
+The group has one menu. Fullscreen expands all of the panels together, Save PNG
+and Save SVG make one image of the group as it is drawn, and Download CSV
+stacks the panels' data under one header, with a `facet` column holding each
+chart's `title`. Set `csv` for other content, `menu-items` to offer fewer
+items, or `:menu="false"` for no menu.
+
+The charts inside have no menu while the group has one. Give them `menu` to
+offer both: a panel expanded or saved through its menu has the y axis and the
+legend it otherwise leaves to the group.
 
 ### Switch between facets and an overlay
 
@@ -219,31 +269,35 @@ the same ranges too, so a line keeps its values when the view changes.
 
 <ComponentDemo>
   <div data-testid="facets-toggle" style="width: 100%">
-    <ToggleGroup
-      v-model="view"
-      label="View"
-      required
-      :options="[
-        { value: 'facets', label: 'Facets' },
-        { value: 'overlay', label: 'Overlay' },
-      ]"
-    />
+    <div class="facets-demo-header">
+      <strong>Weekly cases by region</strong>
+      <ToggleGroup
+        v-model="view"
+        class="facets-demo-view"
+        label="View"
+        hide-label
+        required
+        variant="neutral"
+        :options="viewOptions"
+      />
+    </div>
     <LineChart
       v-if="view === 'overlay'"
       :series="regionSeries"
-      aria-label="Cases by region"
+      title="Weekly cases by region"
+      show-title="expanded"
+      y-tick-label-position="above"
       :height="220"
-      :menu="false"
       y-grid
     />
-    <ChartFacets v-else :facets="regionSeries" :min-panel-width="140" aria-label="Cases by region">
+    <ChartFacets v-else :facets="regionSeries" :min-panel-width="140" title="Weekly cases by region" show-title="expanded">
       <template #default="{ facet }">
         <LineChart
           :title="facet.legend"
           :series="[facet]"
           show-legend="expanded"
+          y-tick-label-position="above"
           :height="220"
-          :menu="false"
           y-grid
         />
       </template>
@@ -264,40 +318,68 @@ const series = groupSeries({
   group: columns.region,
 });
 const view = ref("facets");
+const viewOptions = [
+  { value: "facets", label: "Facets" },
+  { value: "overlay", label: "Overlay" },
+];
 </script>
 
 <template>
-  <ToggleGroup
-    v-model="view"
-    label="View"
-    required
-    :options="[
-      { value: 'facets', label: 'Facets' },
-      { value: 'overlay', label: 'Overlay' },
-    ]"
-  />
+  <div class="header">
+    <strong>Weekly cases by region</strong>
+    <ToggleGroup
+      v-model="view"
+      class="view"
+      label="View"
+      hide-label
+      required
+      variant="neutral"
+      :options="viewOptions"
+    />
+  </div>
+  <!-- The page states the title; the expanded view and exports draw it. -->
   <LineChart
     v-if="view === 'overlay'"
     :series="series"
-    aria-label="Cases by region"
+    title="Weekly cases by region"
+    show-title="expanded"
+    y-tick-label-position="above"
     y-grid
   />
   <ChartFacets
     v-else
     :facets="series"
     :min-panel-width="140"
-    aria-label="Cases by region"
+    title="Weekly cases by region"
+    show-title="expanded"
   >
     <template #default="{ facet }">
       <LineChart
         :title="facet.legend"
         :series="[facet]"
         show-legend="expanded"
+        y-tick-label-position="above"
         y-grid
       />
     </template>
   </ChartFacets>
 </template>
+
+<style scoped>
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+/* A smaller ToggleGroup. */
+.view {
+  --input-height: 1.75rem;
+}
+</style>
 ```
 
   </template>
@@ -316,7 +398,7 @@ fixed number per row instead.
 <ComponentDemo>
   <ChartFacets :facets="regionSeries" :columns="2" aria-label="Cases by region, two per row" data-testid="facets-columns">
     <template #default="{ facet }">
-      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="160" :menu="false" y-grid />
+      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="160" y-grid />
     </template>
   </ChartFacets>
 
@@ -347,7 +429,7 @@ for the x axis.
 <ComponentDemo>
   <ChartFacets :facets="regionSeries" :columns="2" :shared-y="false" aria-label="Cases by region, independent y axes" data-testid="facets-independent">
     <template #default="{ facet }">
-      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="180" :menu="false" y-grid />
+      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="180" y-grid />
     </template>
   </ChartFacets>
 

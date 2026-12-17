@@ -1,12 +1,37 @@
 <script setup lang="ts" generic="Facet">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
+import { useChartDefaults } from "../_shared/chartDefaults.js";
 import {
   createFacetGroup,
   FACET_LEFT_PADDING,
 } from "../_shared/chartFacets.js";
+import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
+import type { ChartMenuItemKey, TitleStyle } from "../_shared/chartProps.js";
+import ChartText from "../_shared/ChartText.vue";
+import { resolveCsvOverride } from "../_shared/seriesCsv.js";
+import { useChartMenu } from "../_shared/useChartMenu.js";
+import {
+  CARTESIAN_LEFT_PADDING,
+  CARTESIAN_RIGHT_PADDING,
+  headerLayout,
+  NOTE_BOTTOM_INSET,
+  NOTE_DEFAULTS,
+  SUBTITLE_DEFAULTS,
+  TITLE_FONT_WEIGHT,
+  wrapStyledText,
+} from "../_shared/useChartPadding.js";
+import {
+  useChartPartVisibility,
+  type ChartPartVisibility,
+} from "../_shared/useChartPartVisibility.js";
 import { useChartSize } from "../_shared/useChartSize.js";
+import { useChartFontFamily } from "../_shared/xAxis.js";
 import ChartFacetPanel from "./ChartFacetPanel.vue";
 import ChartFacetsLegend from "./ChartFacetsLegend.vue";
+import { composeFacetsSvg, mergeFacetCsvs } from "./facetsExport.js";
+import { useFacetsLegend } from "./facetsLegend.js";
 
 export interface ChartFacetsProps<Facet> {
   /** One entry per panel, passed to the default slot as `facet`. */
@@ -34,53 +59,322 @@ export interface ChartFacetsProps<Facet> {
    * it applies to every panel.
    */
   sharedLegend?: boolean;
-  /** Accessible name of the group of charts. */
+  /** Space between the group's legend and the panels, in pixels. */
+  legendGap?: number;
+  /** Space between the panels' axis labels and the note, in pixels. */
+  noteGap?: number;
+  /**
+   * Title of the whole group, over the legend and the panels. Wraps to the
+   * group's width, and `\n` forces a line break.
+   */
+  title?: string;
+  /** Defaults: font-size 16, line-height 20, font-weight 600. */
+  titleStyle?: TitleStyle;
+  /** Secondary text under the title, wrapped like it. */
+  subtitle?: string;
+  /** Defaults: font-size 12, line-height 16, and the title's `align`. */
+  subtitleStyle?: TitleStyle;
+  /** Text under the panels: a source, a caveat, a method. */
+  note?: string;
+  /** Defaults: font-size 11, line-height 14. */
+  noteStyle?: TitleStyle;
+  /**
+   * When the title is drawn. `"expanded"` leaves it off the page, for a page
+   * that states it itself, and draws it in the expanded view and in the
+   * images the menu saves or copies. Defaults to `"always"`.
+   */
+  showTitle?: ChartPartVisibility;
+  /** When the subtitle is drawn, as `showTitle`. Defaults to `showTitle`. */
+  showSubtitle?: ChartPartVisibility;
+  /** When the note is drawn, as `showTitle`. Defaults to `"always"`. */
+  showNote?: ChartPartVisibility;
+  /** Accessible name of the group of charts. Defaults to `title`. */
   ariaLabel?: string;
+  /**
+   * Show a menu for the whole group: expand it, save or copy it as one
+   * image, and download the data of every panel. The charts inside then
+   * have no menu unless they set `menu`.
+   */
+  menu?: boolean | string;
+  /** Which menu items to offer. Default: all of them. */
+  menuItems?: ChartMenuItemKey[];
+  /** Filename (without extension) of the downloads. */
+  filename?: string;
+  /**
+   * Custom CSV content for the Download CSV item. By default the panels'
+   * CSVs are stacked, with a `facet` column that has each chart's `title`.
+   */
+  csv?: string | (() => string);
+  /** Whether the group is expanded to fill the window (`v-model:fullscreen`). */
+  fullscreen?: boolean;
+  /** Where to teleport the expanded group's dialog. */
+  fullscreenTarget?: string | HTMLElement;
 }
+
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<ChartFacetsProps<Facet>>(), {
   minPanelWidth: 160,
   sharedX: true,
   sharedY: true,
   sharedLegend: true,
+  legendGap: 0,
+  noteGap: 6,
+  menu: true,
 });
+
+const emit = defineEmits<{
+  (e: "update:fullscreen", expanded: boolean): void;
+}>();
 
 defineSlots<{
   /** The chart for one facet. */
   default(props: { facet: Facet; index: number }): unknown;
 }>();
 
+/** Space between rows of panels. */
+const ROW_GAP = 16;
+/** Space under the title and subtitle. */
+const HEADER_GAP = 16;
+/** Width to height the panels of an expanded group aim for. */
+const PANEL_ASPECT = 1.5;
+/** Below this an expanded group scrolls instead of shrinking its panels. */
+const MIN_PANEL_HEIGHT = 120;
+/** Drawn at until measured (server render, first pass), like a chart. */
+const FALLBACK_WIDTH = 400;
+/** Room the menu's trigger takes from the title. */
+const MENU_WIDTH = 44;
+
 const group = createFacetGroup({
   sharedX: () => props.sharedX,
   sharedY: () => props.sharedY,
   sharedLegend: () => props.sharedLegend,
+  panelHeight: () => panelHeight.value,
+  hasMenu: () => !!props.menu,
 });
 
-const legendAtBottom = computed(() => {
-  for (const chart of group.charts) {
-    return chart.legend.position() === "bottom";
+const partVisibility = useChartPartVisibility();
+const titleShown = partVisibility.shown(() => props.showTitle);
+const subtitleShown = partVisibility.shown(
+  () => props.showSubtitle ?? props.showTitle,
+);
+const noteShown = partVisibility.shown(() => props.showNote);
+
+const frameRef = ref<HTMLElement | null>(null);
+const {
+  items: menuItems,
+  announcement,
+  isFullscreen,
+  exportSize,
+  fullscreenStyle,
+  fullscreenHost,
+  exitFullscreen,
+} = useChartMenu({
+  filename: () => props.filename,
+  menuItems: () => props.menuItems,
+  legacyMenuLabel: () => props.menu,
+  getCsv: toCsv,
+  downloadLink: () => undefined,
+  fullscreen: true,
+  fullscreenTarget: () => props.fullscreenTarget,
+  fullscreenRequested: () => props.fullscreen,
+  onFullscreenChange: (expanded) => {
+    partVisibility.expanded.value = expanded;
+    emit("update:fullscreen", expanded);
+  },
+  skipEscape: (event) =>
+    Array.from(group.charts).some((chart) => chart.usesEscape(event)),
+  exportSvg: () => frameRef.value && composeFacetsSvg(frameRef.value),
+  prepareExport: partVisibility.showForExport,
+});
+
+function toCsv(): string {
+  return (
+    resolveCsvOverride(props.csv) ??
+    mergeFacetCsvs(
+      Array.from(group.charts, (chart, index) => ({
+        label: chart.label() ?? String(index + 1),
+        csv: chart.csv(),
+      })),
+    )
+  );
+}
+
+const { containerRef, widthProbeRef, measuredWidth, measuredHeight } =
+  useChartSize({ isFullscreen: () => isFullscreen.value });
+const width = computed(
+  () => exportSize.value?.width ?? (measuredWidth.value || FALLBACK_WIDTH),
+);
+/** Height to fill while expanded. */
+const expandedHeight = computed(() =>
+  isFullscreen.value ? (exportSize.value?.height ?? measuredHeight.value) : 0,
+);
+
+const legend = useFacetsLegend(group, {
+  shown: () => props.sharedLegend,
+  width: () => width.value,
+});
+
+// The text lines up with the plot of the first panel, like a chart's title.
+const left = computed(() => Array.from(group.charts)[0]?.headerLeft() ?? 0);
+const textBounds = computed(() => {
+  const right = width.value - CARTESIAN_RIGHT_PADDING;
+  return {
+    left: left.value,
+    right,
+    top: 0,
+    bottom: 0,
+    width: right - left.value,
+    height: 0,
+  };
+});
+
+const chartDefaults = useChartDefaults(props);
+const titleStyle = computed(() => ({
+  fontSize: 16,
+  lineHeight: 20,
+  fontWeight: TITLE_FONT_WEIGHT,
+  ...chartDefaults.titleStyle.value,
+}));
+const subtitleStyle = computed(() => ({
+  ...SUBTITLE_DEFAULTS,
+  ...chartDefaults.subtitleStyle.value,
+}));
+const noteStyle = computed(() => ({
+  ...NOTE_DEFAULTS,
+  ...chartDefaults.noteStyle.value,
+}));
+
+// Wrapped clear of the widest y axis, for the reason the legend is.
+const textWidth = computed(
+  () =>
+    width.value - CARTESIAN_LEFT_PADDING.withYLabel - CARTESIAN_RIGHT_PADDING,
+);
+const fontFamily = useChartFontFamily(() => frameRef.value);
+
+function wrappedLines(
+  text: string | undefined,
+  style: { fontSize: number; fontWeight: number | string },
+  reserved = 0,
+) {
+  return wrapStyledText(text, {
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    width: textWidth.value - reserved,
+    fontFamily: fontFamily.value,
+  });
+}
+
+const header = computed(() => {
+  const menuWidth = props.menu ? MENU_WIDTH : 0;
+  const title = wrappedLines(
+    titleShown.value ? props.title : undefined,
+    titleStyle.value,
+    menuWidth,
+  ).join("\n");
+  const subtitleLines = wrappedLines(
+    subtitleShown.value ? props.subtitle : undefined,
+    subtitleStyle.value,
+    menuWidth,
+  );
+  const { height } = headerLayout({
+    title,
+    titleStyle: titleStyle.value,
+    subtitleLines,
+    subtitleStyle: subtitleStyle.value,
+  });
+  // Room for the last line's descenders.
+  return { title, subtitleLines, height: height && height + 4 };
+});
+
+const note = computed(() => {
+  const lines = wrappedLines(
+    noteShown.value ? props.note : undefined,
+    noteStyle.value,
+  );
+  const height = lines.length * noteStyle.value.lineHeight;
+  return { lines, height: height && height + NOTE_BOTTOM_INSET };
+});
+
+/** Pulls what follows the panels up into the blank space at their bottom. */
+const bottomSlack = computed(() => {
+  const slacks = Array.from(group.charts, (chart) => chart.bottomSlack());
+  return slacks.length > 0 ? Math.min(...slacks) : 0;
+});
+const hasBottomLegend = computed(
+  () => legend.atBottom.value && legend.height.value > 0,
+);
+const legendMargin = computed(() =>
+  hasBottomLegend.value
+    ? { marginTop: `${props.legendGap - bottomSlack.value}px` }
+    : { marginBottom: `${props.legendGap}px` },
+);
+const noteMargin = computed(
+  () => props.noteGap - (hasBottomLegend.value ? 0 : bottomSlack.value),
+);
+
+/** Height left for the rows of panels while expanded. */
+const rowsHeight = computed(() => {
+  let available = expandedHeight.value;
+  for (const { height, gap } of [
+    { height: header.value.height, gap: HEADER_GAP },
+    {
+      height: legend.height.value,
+      gap: props.legendGap - (hasBottomLegend.value ? bottomSlack.value : 0),
+    },
+    { height: note.value.height, gap: noteMargin.value },
+  ]) {
+    if (height > 0) available -= height + gap;
   }
-  return false;
+  return available;
 });
-
-const { containerRef, widthProbeRef, measuredWidth } = useChartSize();
 
 /** Extra width of a panel that draws the y axis over one that does not. */
 const yAxisExtra = computed(() =>
   Math.max(0, group.yAxisWidth.value - FACET_LEFT_PADDING),
 );
 
+function rowHeight(columns: number): number {
+  const rows = Math.ceil(props.facets.length / columns);
+  return (rowsHeight.value - (rows - 1) * ROW_GAP) / rows;
+}
+
+/** The column count, up to `most`, that fits the largest panels. */
+function bestColumnCount(most: number): number {
+  let best = 1;
+  let largest = -Infinity;
+  for (let columns = 1; columns <= most; columns++) {
+    const panelWidth = width.value / columns;
+    const size = Math.min(panelWidth / PANEL_ASPECT, rowHeight(columns));
+    if (size > largest) {
+      best = columns;
+      largest = size;
+    }
+  }
+  return best;
+}
+
 const columnCount = computed(() => {
   if (props.columns !== undefined) {
     return Math.max(1, Math.floor(props.columns) || 1);
   }
   const count = Math.max(1, props.facets.length);
-  // Not measured yet (server render, first pass): one row.
+  // Not measured yet: one row.
   if (measuredWidth.value === 0) return count;
+  const isExpanded = expandedHeight.value > 0;
+  // Expanded, the axis width can follow from the panels' height, and so
+  // from this count.
+  const axis = isExpanded ? CARTESIAN_LEFT_PADDING.plain : yAxisExtra.value;
   const fit = props.sharedY
-    ? (measuredWidth.value - yAxisExtra.value) / props.minPanelWidth
-    : measuredWidth.value / (props.minPanelWidth + yAxisExtra.value);
-  return Math.min(count, Math.max(1, Math.floor(fit)));
+    ? (width.value - axis) / props.minPanelWidth
+    : width.value / (props.minPanelWidth + axis);
+  const most = Math.min(count, Math.max(1, Math.floor(fit)));
+  return isExpanded ? bestColumnCount(most) : most;
+});
+
+const panelHeight = computed(() => {
+  if (expandedHeight.value === 0 || props.facets.length === 0) return undefined;
+  return Math.max(MIN_PANEL_HEIGHT, Math.floor(rowHeight(columnCount.value)));
 });
 
 // The first column is wider by the y axis, so every plot is equally wide.
@@ -90,48 +384,140 @@ const gridTemplateColumns = computed(() => {
   const extra = yAxisExtra.value;
   return `calc(${extra}px + (100% - ${extra}px) / ${count}) repeat(${count - 1}, minmax(0, 1fr))`;
 });
+
+const groupLabel = computed(() => props.ariaLabel ?? props.title);
 </script>
 
 <template>
-  <div
-    ref="containerRef"
-    class="chart-facets"
-    :role="ariaLabel ? 'group' : undefined"
-    :aria-label="ariaLabel"
-    :style="{ gridTemplateColumns }"
-  >
-    <div ref="widthProbeRef" class="chart-facets-probe" />
-    <ChartFacetsLegend
-      v-if="sharedLegend && !legendAtBottom"
-      :group="group"
-      :width="measuredWidth"
-    />
-    <ChartFacetPanel
-      v-for="(facet, index) in facets"
-      :key="index"
-      :group="group"
-      :shows-y-axis="!sharedY || index % columnCount === 0"
+  <ChartFullscreenHost v-bind="fullscreenHost" label="Expanded charts">
+    <div
+      ref="containerRef"
+      v-bind="$attrs"
+      class="chart-facets"
+      :class="{
+        'is-fullscreen': isFullscreen,
+        'is-export-sized': exportSize !== null,
+      }"
+      :role="groupLabel ? 'group' : undefined"
+      :aria-label="groupLabel"
+      :style="[
+        fullscreenStyle,
+        // From the top, so panels too tall for the window scroll into reach.
+        isFullscreen && { overflow: 'auto', justifyContent: 'flex-start' },
+      ]"
     >
-      <slot :facet="facet" :index="index" />
-    </ChartFacetPanel>
-    <ChartFacetsLegend
-      v-if="sharedLegend && legendAtBottom"
-      :group="group"
-      :width="measuredWidth"
-    />
-  </div>
+      <div ref="widthProbeRef" class="chart-facets-probe" />
+      <ChartMenu
+        v-if="menu || isFullscreen"
+        :items="menu ? menuItems : []"
+        :is-fullscreen="isFullscreen"
+        :status="announcement"
+        @close="exitFullscreen"
+      >
+        <template #toolbar>
+          <ChartSizeControls :size="{ width, height: expandedHeight }" />
+        </template>
+      </ChartMenu>
+      <div class="chart-sr-only" aria-live="polite">
+        {{
+          announcement || (isFullscreen ? "Charts expanded to fill window" : "")
+        }}
+      </div>
+      <div
+        ref="frameRef"
+        class="chart-facets-frame"
+        :style="{ width: exportSize ? `${exportSize.width}px` : undefined }"
+      >
+        <svg
+          v-if="header.height > 0"
+          class="chart-facets-text"
+          :width="width"
+          :height="header.height"
+          :style="{ marginBottom: `${HEADER_GAP}px` }"
+        >
+          <ChartText
+            :title="header.title"
+            :title-style="titleStyle"
+            :subtitle-lines="header.subtitleLines"
+            :subtitle-style="subtitleStyle"
+            :note-lines="[]"
+            :bounds="textBounds"
+            :height="header.height"
+          />
+        </svg>
+        <ChartFacetsLegend
+          v-if="sharedLegend && !legend.atBottom.value"
+          :group="group"
+          :legend="legend"
+          :width="width"
+          :left="left"
+          :style="legendMargin"
+        />
+        <div
+          class="chart-facets-grid"
+          :style="{ gridTemplateColumns, rowGap: `${ROW_GAP}px` }"
+        >
+          <ChartFacetPanel
+            v-for="(facet, index) in facets"
+            :key="index"
+            :group="group"
+            :shows-y-axis="!sharedY || index % columnCount === 0"
+          >
+            <slot :facet="facet" :index="index" />
+          </ChartFacetPanel>
+        </div>
+        <ChartFacetsLegend
+          v-if="sharedLegend && legend.atBottom.value"
+          :group="group"
+          :legend="legend"
+          :width="width"
+          :left="left"
+          :style="legendMargin"
+        />
+        <svg
+          v-if="note.height > 0"
+          class="chart-facets-text"
+          :width="width"
+          :height="note.height"
+          :style="{ marginTop: `${noteMargin}px` }"
+        >
+          <ChartText
+            :subtitle-lines="[]"
+            :note-lines="note.lines"
+            :note-style="noteStyle"
+            :bounds="textBounds"
+            :height="note.height"
+          />
+        </svg>
+      </div>
+    </div>
+  </ChartFullscreenHost>
 </template>
 
 <style scoped>
 .chart-facets {
-  display: grid;
   position: relative;
   width: 100%;
-  row-gap: 1em;
 }
 
-/* Out of the grid's flow before the script pins it, too. */
+/* Out of flow before the script pins it, too. */
 .chart-facets-probe {
   position: absolute;
+}
+
+/* The auto margins center an expanded group that is shorter than the window. */
+.chart-facets-frame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-block: auto;
+}
+
+.chart-facets-grid {
+  display: grid;
+}
+
+.chart-facets-text {
+  display: block;
 }
 </style>

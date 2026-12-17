@@ -14,17 +14,23 @@ type Mode = () => ChartPartVisibility | undefined;
  * or legend itself sets the prop to `"expanded"`: the chart on the page
  * goes without that part and still carries it where it stands alone.
  */
-export function useChartPartVisibility() {
+export function useChartPartVisibility(
+  options: {
+    /** Whether the chart draws itself differently for an export anyway. */
+    redrawsForExport?: () => boolean;
+  } = {},
+) {
   const expanded = ref(false);
   // Counted, so exports that overlap each get the parts.
   const exportsRunning = ref(0);
+  const exporting = computed(() => exportsRunning.value > 0);
   const modes: Mode[] = [];
 
   /** Whether a part with this mode is drawn now. */
   function shown(mode: Mode): ComputedRef<boolean> {
     modes.push(mode);
     return computed(
-      () => mode() !== "expanded" || expanded.value || exportsRunning.value > 0,
+      () => mode() !== "expanded" || expanded.value || exporting.value,
     );
   }
 
@@ -37,7 +43,8 @@ export function useChartPartVisibility() {
    */
   function showForExport(): Promise<() => void> | undefined {
     if (expanded.value) return undefined;
-    if (!modes.some((mode) => mode() === "expanded")) return undefined;
+    const addsParts = modes.some((mode) => mode() === "expanded");
+    if (!addsParts && !options.redrawsForExport?.()) return undefined;
     exportsRunning.value++;
     const done = () => {
       exportsRunning.value--;
@@ -52,5 +59,5 @@ export function useChartPartVisibility() {
     );
   }
 
-  return { expanded, shown, showForExport };
+  return { expanded, exporting, shown, showForExport };
 }

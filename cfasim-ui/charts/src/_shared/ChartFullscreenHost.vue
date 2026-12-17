@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onUpdated, provide, shallowRef, watch } from "vue";
-import { chartFloatTargetKey } from "./useChartFullscreen.js";
+import {
+  chartFloatTargetKey,
+  useChartFloatTarget,
+} from "./useChartFullscreen.js";
 
 const props = defineProps<{
   /** Whether the chart is expanded. */
@@ -24,9 +27,11 @@ const dialogRef = shallowRef<HTMLDialogElement | null>(null);
 // Rendering the dialog comes first, moving the chart into it second.
 const moved = computed(() => props.open && dialogRef.value !== null);
 
+// The host can sit in the dialog of an expanded ChartFacets.
+const outerTarget = useChartFloatTarget();
 provide(
   chartFloatTargetKey,
-  computed(() => (moved.value && dialogRef.value) || "body"),
+  computed(() => (moved.value && dialogRef.value) || outerTarget.value),
 );
 
 function focusIfPresent(el: Element | null): boolean {
