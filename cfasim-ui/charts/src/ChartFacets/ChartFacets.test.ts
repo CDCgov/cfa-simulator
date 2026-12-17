@@ -1,12 +1,23 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import ChartFacets from "./ChartFacets.vue";
 import LineChart, { type LineChartProps } from "../LineChart/LineChart.vue";
 
+// The group measures its width, which happy-dom leaves at 0.
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+});
+afterEach(() => vi.restoreAllMocks());
+
 async function mountFacets(
   panels: Partial<LineChartProps>[],
-  props: { columns?: number; sharedX?: boolean; sharedY?: boolean } = {},
+  props: {
+    columns?: number;
+    sharedX?: boolean;
+    sharedY?: boolean;
+    sharedLegend?: boolean;
+  } = {},
 ) {
   const wrapper = mount(ChartFacets, {
     props: { facets: panels, ...props },
@@ -93,5 +104,41 @@ describe("ChartFacets", () => {
     const [filled, empty] = dates.tickLabels("x");
     expect(filled.length).toBeGreaterThan(0);
     expect(empty).toEqual(filled);
+  });
+
+  it("draws one legend whose toggles reach every panel", async () => {
+    const updates: string[][] = [];
+    const panel = (values: number[], other: string) => ({
+      series: [
+        { y: values, legend: "Cases" },
+        { y: [0, 1], legend: other },
+      ],
+      legendToggle: true,
+      "onUpdate:hiddenSeries": (hidden: string[]) => updates.push(hidden),
+    });
+    const { wrapper } = await mountFacets([
+      panel([1, 2], "Deaths"),
+      panel([3, 4], "Deaths"),
+      panel([5, 6], "Tests"),
+    ]);
+    const buttons = () => wrapper.findAll(".chart-legend-toggle");
+    const lineCounts = () =>
+      wrapper
+        .findAllComponents(LineChart)
+        .map((chart) => chart.findAll('[data-testid="line"]').length);
+    expect(buttons().map((button) => button.attributes("aria-label"))).toEqual([
+      "Cases",
+      "Deaths",
+      "Tests",
+    ]);
+    await buttons()[0].trigger("click");
+    expect(lineCounts()).toEqual([1, 1, 1]);
+    expect(buttons()[0].attributes("aria-pressed")).toBe("false");
+    expect(updates).toEqual([["Cases"], ["Cases"], ["Cases"]]);
+    await buttons()[0].trigger("click");
+    expect(lineCounts()).toEqual([2, 2, 2]);
+
+    await wrapper.setProps({ sharedLegend: false });
+    expect(buttons()).toHaveLength(6);
   });
 });

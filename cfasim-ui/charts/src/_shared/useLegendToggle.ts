@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, ref, type Ref } from "vue";
 
 export interface LegendToggleOptions {
   /** Controlled list of hidden legend labels; undefined = uncontrolled. */
@@ -10,6 +10,8 @@ export interface LegendToggleOptions {
    * aside until the legend returns. A controlled list always applies.
    */
   legendShown?: () => boolean;
+  /** Holds the uncontrolled state, for charts that share it. */
+  state?: Ref<string[]>;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface LegendToggleOptions {
  * getter returns an array) or uncontrolled (local state).
  */
 export function useLegendToggle(opts: LegendToggleOptions) {
-  const local = ref<string[]>([]);
+  const local = opts.state ?? ref<string[]>([]);
   const hiddenLabels = computed(() => {
     const controlled = opts.hidden();
     if (controlled) return controlled;
@@ -30,13 +32,13 @@ export function useLegendToggle(opts: LegendToggleOptions) {
     return label != null && hiddenSet.value.has(label);
   }
 
-  function update(next: string[]) {
+  function setHidden(next: string[]) {
     local.value = next;
     opts.onUpdate(next);
   }
 
   function toggle(label: string) {
-    update(
+    setHidden(
       isHidden(label)
         ? hiddenLabels.value.filter((l) => l !== label)
         : [...hiddenLabels.value, label],
@@ -50,8 +52,8 @@ export function useLegendToggle(opts: LegendToggleOptions) {
   function isolate(label: string, labels: readonly string[]) {
     const others = labels.filter((l) => l !== label);
     const alone = !isHidden(label) && others.every(isHidden);
-    update(alone ? [] : others);
+    setHidden(alone ? [] : others);
   }
 
-  return { isHidden, toggle, isolate };
+  return { isHidden, hiddenLabels, setHidden, toggle, isolate };
 }

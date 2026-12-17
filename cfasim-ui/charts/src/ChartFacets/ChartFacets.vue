@@ -6,6 +6,7 @@ import {
 } from "../_shared/chartFacets.js";
 import { useChartSize } from "../_shared/useChartSize.js";
 import ChartFacetPanel from "./ChartFacetPanel.vue";
+import ChartFacetsLegend from "./ChartFacetsLegend.vue";
 
 export interface ChartFacetsProps<Facet> {
   /** One entry per panel, passed to the default slot as `facet`. */
@@ -27,6 +28,12 @@ export interface ChartFacetsProps<Facet> {
    * panel of each row only. When false, every panel labels its y axis.
    */
   sharedY?: boolean;
+  /**
+   * Draw one legend for the group in place of one in every panel. Marks
+   * with the same legend label share an item, and toggling or highlighting
+   * it applies to every panel.
+   */
+  sharedLegend?: boolean;
   /** Accessible name of the group of charts. */
   ariaLabel?: string;
 }
@@ -35,6 +42,7 @@ const props = withDefaults(defineProps<ChartFacetsProps<Facet>>(), {
   minPanelWidth: 160,
   sharedX: true,
   sharedY: true,
+  sharedLegend: true,
 });
 
 defineSlots<{
@@ -45,6 +53,14 @@ defineSlots<{
 const group = createFacetGroup({
   sharedX: () => props.sharedX,
   sharedY: () => props.sharedY,
+  sharedLegend: () => props.sharedLegend,
+});
+
+const legendAtBottom = computed(() => {
+  for (const chart of group.charts) {
+    return chart.legend.position() === "bottom";
+  }
+  return false;
 });
 
 const { containerRef, widthProbeRef, measuredWidth } = useChartSize();
@@ -85,6 +101,11 @@ const gridTemplateColumns = computed(() => {
     :style="{ gridTemplateColumns }"
   >
     <div ref="widthProbeRef" class="chart-facets-probe" />
+    <ChartFacetsLegend
+      v-if="sharedLegend && !legendAtBottom"
+      :group="group"
+      :width="measuredWidth"
+    />
     <ChartFacetPanel
       v-for="(facet, index) in facets"
       :key="index"
@@ -93,6 +114,11 @@ const gridTemplateColumns = computed(() => {
     >
       <slot :facet="facet" :index="index" />
     </ChartFacetPanel>
+    <ChartFacetsLegend
+      v-if="sharedLegend && legendAtBottom"
+      :group="group"
+      :width="measuredWidth"
+    />
   </div>
 </template>
 
