@@ -147,3 +147,9 @@ export {
   useChartFontFamily,
   type ChartXInput,
 } from "./xAxis.js";
+export {
+  FACET_LEFT_PADDING,
+  shiftExtent,
+  useFacetPanel,
+  useFacetZoom,
+} from "./chartFacets.js";

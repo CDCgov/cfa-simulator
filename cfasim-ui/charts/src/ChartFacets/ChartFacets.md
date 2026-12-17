@@ -1,0 +1,338 @@
+---
+keywords:
+  [
+    facet,
+    facets,
+    small multiples,
+    trellis,
+    panel,
+    grid of charts,
+    shared axis,
+    shared scale,
+    overlay,
+  ]
+---
+
+<script setup>
+import { computed, ref } from "vue";
+import { groupSeries } from "@cfasim-ui/charts";
+
+// New infections per 1,000 people each week, from a small SIR model whose
+// transmission drops by 35% once an intervention starts.
+const weeks = Array.from({ length: 31 }, (_, week) => week);
+function simulate(startWeek) {
+  const stepsPerWeek = 7;
+  let susceptible = 999;
+  let infected = 1;
+  return weeks.map((week) => {
+    let newInfections = 0;
+    for (let step = 0; step < stepsPerWeek; step++) {
+      const transmission = week >= startWeek ? 0.156 : 0.24;
+      const infections = (transmission * susceptible * infected) / 1000;
+      susceptible -= infections;
+      infected += infections - 0.12 * infected;
+      newInfections += infections;
+    }
+    return newInfections;
+  });
+}
+const scaled = (values, factor) => values.map((v) => v * factor);
+const noIntervention = simulate(Infinity);
+const scenarios = [4, 6, 8, 10].map((startWeek) => {
+  const infections = simulate(startWeek);
+  return {
+    label: `From week ${startWeek}`,
+    series: [
+      { x: weeks, y: noIntervention, color: "#868e96", dashed: true },
+      { x: weeks, y: infections, color: "#1098ad", strokeWidth: 2 },
+    ],
+    areas: [
+      { x: weeks, upper: scaled(infections, 1.2), lower: scaled(infections, 0.8), color: "#1098ad" },
+    ],
+    annotations: [
+      {
+        x: startWeek, y: 0, text: "", offset: { x: 0, y: 0 }, pointer: "ruleX", lineDash: "2 2", outlineWidth: 0,
+      },
+    ],
+  };
+});
+
+// Long-format rows: one per region and week.
+const regions = ["North", "South", "East", "West"];
+const rows = regions.flatMap((region, r) =>
+  Array.from({ length: 30 }, (_, week) => ({
+    region,
+    week,
+    cases: Math.round([420, 260, 340, 150][r] * Math.exp(-((week - 10 - r * 3) ** 2) / (30 + r * 14))),
+  })),
+);
+const regionSeries = groupSeries({
+  x: rows.map((row) => row.week),
+  y: rows.map((row) => row.cases),
+  group: rows.map((row) => row.region),
+});
+const view = ref("facets");
+</script>
+
+# ChartFacets
+
+Small multiples: one chart per facet (age group, region, scenario) on shared
+axes, so the panels can be compared at a glance. `ChartFacets` lays the panels
+out and works out the shared ranges. What goes in each panel is an ordinary
+[`LineChart`](./line-chart), with all of its props.
+
+## Examples
+
+### Panels on shared axes
+
+Pass one entry per panel as `facets`, and draw each in the default slot, which
+gets the entry as `facet` and its position as `index`. Every plot is the same
+size, and the y axis is labeled on the first panel of each row only. Here each
+panel is a simulated epidemic with an intervention starting in a different
+week, against the same epidemic without one (dashed).
+
+<ComponentDemo>
+  <ChartFacets :facets="scenarios" :min-panel-width="130" aria-label="Infections by intervention start" data-testid="facets-shared">
+    <template #default="{ facet }">
+      <LineChart
+        :title="facet.label"
+        :series="facet.series"
+        :areas="facet.areas"
+        :annotations="facet.annotations"
+        :x-ticks="[0, 15, 30]"
+        curve="monotone"
+        :height="200"
+        :menu="false"
+        y-grid
+      />
+    </template>
+  </ChartFacets>
+
+<template #code>
+
+```vue
+<script setup>
+import { ChartFacets, LineChart } from "@cfasim-ui/charts";
+
+const scenarios = [4, 6, 8, 10].map((startWeek) => {
+  const { infections, low, high } = simulate(startWeek);
+  return {
+    label: `From week ${startWeek}`,
+    series: [
+      { x: weeks, y: noIntervention, color: "#868e96", dashed: true },
+      { x: weeks, y: infections, color: "#1098ad", strokeWidth: 2 },
+    ],
+    areas: [{ x: weeks, upper: high, lower: low, color: "#1098ad" }],
+    // A dotted line where the intervention starts.
+    annotations: [
+      {
+        x: startWeek,
+        y: 0,
+        text: "",
+        offset: { x: 0, y: 0 },
+        pointer: "ruleX",
+        lineDash: "2 2",
+        outlineWidth: 0,
+      },
+    ],
+  };
+});
+</script>
+
+<template>
+  <ChartFacets
+    :facets="scenarios"
+    :min-panel-width="130"
+    aria-label="Infections by intervention start"
+  >
+    <template #default="{ facet }">
+      <LineChart
+        :title="facet.label"
+        :series="facet.series"
+        :areas="facet.areas"
+        :annotations="facet.annotations"
+        :x-ticks="[0, 15, 30]"
+        curve="monotone"
+        :height="200"
+        :menu="false"
+        y-grid
+      />
+    </template>
+  </ChartFacets>
+</template>
+```
+
+  </template>
+</ComponentDemo>
+
+### Switch between facets and an overlay
+
+Facets show each group's shape, and one chart with every group on it compares
+their values. To offer both, keep one series per group: the overlay takes the
+whole array, and the facets take it as `facets`, one series to a panel.
+[`groupSeries`](./line-chart#color-by-group) makes that array from long-format
+columns, and gives each group the same color in both views. The axes cover
+the same ranges too, so a line keeps its values when the view changes.
+
+<ComponentDemo>
+  <div data-testid="facets-toggle" style="width: 100%">
+    <ToggleGroup
+      v-model="view"
+      label="View"
+      required
+      :options="[
+        { value: 'facets', label: 'Facets' },
+        { value: 'overlay', label: 'Overlay' },
+      ]"
+    />
+    <LineChart
+      v-if="view === 'overlay'"
+      :series="regionSeries"
+      aria-label="Cases by region"
+      :height="220"
+      :menu="false"
+      y-grid
+    />
+    <ChartFacets v-else :facets="regionSeries" :min-panel-width="140" aria-label="Cases by region">
+      <template #default="{ facet }">
+        <LineChart
+          :title="facet.legend"
+          :series="[facet]"
+          show-legend="expanded"
+          :height="220"
+          :menu="false"
+          y-grid
+        />
+      </template>
+    </ChartFacets>
+  </div>
+
+<template #code>
+
+```vue
+<script setup>
+import { ref } from "vue";
+import { ChartFacets, LineChart, groupSeries } from "@cfasim-ui/charts";
+import { ToggleGroup } from "@cfasim-ui/components";
+
+const series = groupSeries({
+  x: columns.week,
+  y: columns.cases,
+  group: columns.region,
+});
+const view = ref("facets");
+</script>
+
+<template>
+  <ToggleGroup
+    v-model="view"
+    label="View"
+    required
+    :options="[
+      { value: 'facets', label: 'Facets' },
+      { value: 'overlay', label: 'Overlay' },
+    ]"
+  />
+  <LineChart
+    v-if="view === 'overlay'"
+    :series="series"
+    aria-label="Cases by region"
+    y-grid
+  />
+  <ChartFacets
+    v-else
+    :facets="series"
+    :min-panel-width="140"
+    aria-label="Cases by region"
+  >
+    <template #default="{ facet }">
+      <LineChart
+        :title="facet.legend"
+        :series="[facet]"
+        show-legend="expanded"
+        y-grid
+      />
+    </template>
+  </ChartFacets>
+</template>
+```
+
+  </template>
+</ComponentDemo>
+
+An overlay tells its lines apart by color alone unless you give each series a
+`dash` as well. It also runs out of room sooner: with several series in every
+facet, or more than about six groups, facets stay readable for longer.
+
+### Rows and panel width
+
+The panels share one row while each has at least `min-panel-width` pixels
+(default 160), and wrap to more rows when they do not. Set `columns` for a
+fixed number per row instead.
+
+<ComponentDemo>
+  <ChartFacets :facets="regionSeries" :columns="2" aria-label="Cases by region, two per row" data-testid="facets-columns">
+    <template #default="{ facet }">
+      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="160" :menu="false" y-grid />
+    </template>
+  </ChartFacets>
+
+<template #code>
+
+```vue
+<ChartFacets :facets="series" :columns="2">
+  <template #default="{ facet }">
+    <LineChart
+      :title="facet.legend"
+      :series="[facet]"
+      show-legend="expanded"
+      y-grid
+    />
+  </template>
+</ChartFacets>
+```
+
+  </template>
+</ComponentDemo>
+
+### Independent axes
+
+`:shared-y="false"` gives every panel a y axis fitted to its data, for groups
+whose shapes matter more than their sizes. `:shared-x="false"` does the same
+for the x axis.
+
+<ComponentDemo>
+  <ChartFacets :facets="regionSeries" :columns="2" :shared-y="false" aria-label="Cases by region, independent y axes" data-testid="facets-independent">
+    <template #default="{ facet }">
+      <LineChart :title="facet.legend" :series="[facet]" show-legend="expanded" :height="180" :menu="false" y-grid />
+    </template>
+  </ChartFacets>
+
+<template #code>
+
+```vue
+<ChartFacets :facets="series" :columns="2" :shared-y="false">
+  <template #default="{ facet }">
+    <LineChart
+      :title="facet.legend"
+      :series="[facet]"
+      show-legend="expanded"
+      y-grid
+    />
+  </template>
+</ChartFacets>
+```
+
+  </template>
+</ComponentDemo>
+
+## Notes
+
+- `LineChart` is the only chart that reads the shared axes so far. Other
+  charts are laid out in the panels and keep their axes to themselves.
+- A shared range covers every panel's data, `x-min` / `x-max` and `y-min` /
+  `y-max`. Hiding a series from one panel's legend refits all of them.
+- With [`zoom`](./line-chart#zoom) on the charts, zooming one panel zooms
+  every panel along the axes they share.
+
+<!-- @include: ./_api/chart-facets.md -->

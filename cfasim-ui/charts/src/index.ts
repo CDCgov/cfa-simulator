@@ -6,6 +6,10 @@ export {
   type AreaSection,
   type AreaSectionLayout,
 } from "./LineChart/LineChart.vue";
+export {
+  default as ChartFacets,
+  type ChartFacetsProps,
+} from "./ChartFacets/ChartFacets.vue";
 export { sharedExtent } from "./_shared/extent.js";
 export {
   stackAreas,

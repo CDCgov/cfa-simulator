@@ -59,6 +59,9 @@ export interface ChartFoundationOptions {
   /** `useChartPartVisibility().showForExport`. */
   prepareExport?: () => Promise<() => void> | undefined;
   chartPadding: () => ChartPadding | undefined;
+  /** Forwarded to `useChartPadding`: see its options of the same name. */
+  leftPadding?: () => number | undefined;
+  minVerticalPadding?: () => { top: number; bottom: number } | undefined;
   // Chart-specific hooks that the composable can't infer.
   /**
    * Labels for the inline legend in render order. Empty array = no
@@ -178,6 +181,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
 
   const {
     padding,
+    verticalPadding,
     legendY,
     footerHeight,
     subtitleLines,
@@ -206,6 +210,8 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     height: () => height.value,
     extraBelowHeight: opts.extraBelowHeight,
     extraPadding: opts.chartPadding,
+    leftPadding: opts.leftPadding,
+    minVerticalPadding: opts.minVerticalPadding,
   });
 
   const {
@@ -279,6 +285,7 @@ export function useChartFoundation(opts: ChartFoundationOptions) {
     viewportWidth,
     height,
     padding,
+    verticalPadding,
     legendY,
     footerHeight,
     subtitleLines,

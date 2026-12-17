@@ -1,0 +1,172 @@
+import {
+  computed,
+  inject,
+  onScopeDispose,
+  provide,
+  shallowReactive,
+  shallowRef,
+  type ComputedRef,
+  type InjectionKey,
+  type ShallowRef,
+  type WritableComputedRef,
+} from "vue";
+
+export interface FacetExtent {
+  min: number;
+  max: number;
+}
+
+/** Space kept above and below a plot, in pixels. */
+export interface FacetVerticalPadding {
+  top: number;
+  bottom: number;
+}
+
+/** Left padding of a panel that leaves its y axis to the row's first one. */
+export const FACET_LEFT_PADDING = 8;
+
+/**
+ * What a chart tells the `ChartFacets` around it. None of it may depend on
+ * the group's shared values, which are computed from it.
+ */
+export interface FacetChart {
+  /** X extent of this chart alone, in the units its axis shows. */
+  xExtent: () => FacetExtent | null;
+  /** Y extent of this chart alone. */
+  yExtent: () => FacetExtent | null;
+  /** Y extent of this chart alone within the zoomed x-window. */
+  visibleYExtent: () => FacetExtent | null;
+  hasDateX: () => boolean;
+  /** Left padding the chart takes with its y axis drawn. */
+  yAxisWidth: () => number;
+  /** Null while the chart is expanded out of the group. */
+  verticalPadding: () => FacetVerticalPadding | null;
+}
+
+/** State the charts of one `ChartFacets` share. Extents are null when not shared. */
+export interface FacetGroup {
+  register: (chart: FacetChart) => void;
+  sharesX: ComputedRef<boolean>;
+  sharesY: ComputedRef<boolean>;
+  xExtent: ComputedRef<FacetExtent | null>;
+  yExtent: ComputedRef<FacetExtent | null>;
+  visibleYExtent: ComputedRef<FacetExtent | null>;
+  hasDateX: ComputedRef<boolean>;
+  zoomX: ShallowRef<FacetExtent | null>;
+  zoomY: ShallowRef<FacetExtent | null>;
+  yAxisWidth: ComputedRef<number>;
+  verticalPadding: ComputedRef<FacetVerticalPadding>;
+}
+
+/** A chart's place in its group. */
+export interface FacetPanel {
+  group: FacetGroup;
+  showsYAxis: () => boolean;
+}
+
+// A string, as for the chart defaults: the vega-lite entry bundles its own
+// copy of this module.
+const FACET_PANEL_KEY =
+  "cfasim-ui:facet-panel" as unknown as InjectionKey<FacetPanel>;
+
+export function createFacetGroup(options: {
+  sharedX: () => boolean;
+  sharedY: () => boolean;
+}): FacetGroup {
+  const charts = shallowReactive(new Set<FacetChart>());
+
+  function combinedExtent(
+    isShared: () => boolean,
+    extentOf: (chart: FacetChart) => FacetExtent | null,
+  ) {
+    return computed<FacetExtent | null>((previous) => {
+      if (!isShared()) return null;
+      let min = Infinity;
+      let max = -Infinity;
+      for (const chart of charts) {
+        const extent = extentOf(chart);
+        if (!extent) continue;
+        min = Math.min(min, extent.min);
+        max = Math.max(max, extent.max);
+      }
+      if (min > max) return null;
+      // The same object for the same range, so a change inside one panel's
+      // range does not redraw the others.
+      if (previous?.min === min && previous.max === max) return previous;
+      return { min, max };
+    });
+  }
+
+  return {
+    register(chart) {
+      charts.add(chart);
+      onScopeDispose(() => charts.delete(chart));
+    },
+    sharesX: computed(options.sharedX),
+    sharesY: computed(options.sharedY),
+    xExtent: combinedExtent(options.sharedX, (chart) => chart.xExtent()),
+    yExtent: combinedExtent(options.sharedY, (chart) => chart.yExtent()),
+    visibleYExtent: combinedExtent(options.sharedY, (chart) =>
+      chart.visibleYExtent(),
+    ),
+    hasDateX: computed(
+      () =>
+        options.sharedX() &&
+        Array.from(charts).some((chart) => chart.hasDateX()),
+    ),
+    zoomX: shallowRef(null),
+    zoomY: shallowRef(null),
+    yAxisWidth: computed(() =>
+      Math.max(0, ...Array.from(charts, (chart) => chart.yAxisWidth())),
+    ),
+    verticalPadding: computed(() => {
+      let top = 0;
+      let bottom = 0;
+      for (const chart of charts) {
+        const padding = chart.verticalPadding();
+        if (!padding) continue;
+        top = Math.max(top, padding.top);
+        bottom = Math.max(bottom, padding.bottom);
+      }
+      return { top, bottom };
+    }),
+  };
+}
+
+export function provideFacetPanel(panel: FacetPanel): void {
+  provide(FACET_PANEL_KEY, panel);
+}
+
+/** The facet panel a chart is drawn in, if any. */
+export function useFacetPanel(): FacetPanel | undefined {
+  return inject(FACET_PANEL_KEY, undefined);
+}
+
+/**
+ * A chart's zoom window on one axis: the group's while that axis is shared,
+ * else its own. `offset` is what the chart's axis adds to its internal
+ * units, since panels can differ in it.
+ */
+export function useFacetZoom(
+  shared: ShallowRef<FacetExtent | null> | undefined,
+  isShared: () => boolean,
+  offset: () => number = () => 0,
+): WritableComputedRef<FacetExtent | null> {
+  const own = shallowRef<FacetExtent | null>(null);
+  return computed({
+    get: () =>
+      shared && isShared() ? shiftExtent(shared.value, -offset()) : own.value,
+    set: (extent) => {
+      if (shared && isShared()) shared.value = shiftExtent(extent, offset());
+      else own.value = extent;
+    },
+  });
+}
+
+export function shiftExtent<T extends FacetExtent | null>(
+  extent: T,
+  by: number,
+): T {
+  if (!extent || by === 0) return extent;
+  return { ...extent, min: extent.min + by, max: extent.max + by };
+}

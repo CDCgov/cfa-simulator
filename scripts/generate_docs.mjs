@@ -12,6 +12,7 @@
  *   withDefaults(defineProps<{ ... }>(), { ... })
  *   defineProps<InterfaceName>()  (resolves interface in same script block,
  *     including `extends` chains and types imported from sibling files)
+ *   defineProps<InterfaceName<T>>()  (a generic component)
  *   defineModel<Type>()
  *   defineEmits<{ event: [...] }>()
  *
@@ -74,6 +75,7 @@ const COMPONENT_NAMES = [
 ];
 const CHART_NAMES = [
   "BarChart",
+  "ChartFacets",
   "ChoroplethMap",
   "DataTable",
   "Heatmap",
@@ -225,7 +227,7 @@ function findImportedInterface(script, scriptDir, name) {
 
 function resolveInterface(script, name, scriptDir) {
   const re = new RegExp(
-    `interface\\s+${name}(?:\\s+extends\\s+([\\w,\\s]+))?\\s*\\{`,
+    `interface\\s+${name}(?:<[^>]+>)?(?:\\s+extends\\s+([\\w,\\s]+))?\\s*\\{`,
   );
   const match = re.exec(script);
   if (!match) {
@@ -281,7 +283,8 @@ function extractDefineProps(script, scriptDir) {
       return parsePropsFromTypeBody(script.slice(braceStart + 1, braceEnd));
     }
   }
-  const namedRe = /defineProps<(\w+)>\s*\(\)/;
+  // Type arguments as in a generic component's `defineProps<Props<Item>>()`.
+  const namedRe = /defineProps<(\w+)(?:<[^>]+>)?>\s*\(\)/;
   const namedMatch = namedRe.exec(script);
   if (namedMatch) {
     return resolveInterface(script, namedMatch[1], scriptDir) ?? [];

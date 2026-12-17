@@ -656,9 +656,10 @@ Control tick placement with `x-ticks` and `y-ticks`. Pass a **number** for a fix
 
 ### Shared y axis across charts
 
-For small multiples (one chart per region, scenario or age group, like
-Vega-Lite's `facet` with shared scales), give every chart the same `y-min`
-and `y-max`. `sharedExtent` (from `@cfasim-ui/charts`) finds them: pass it
+For small multiples (one chart per region, scenario or age group), use
+[`ChartFacets`](./chart-facets), which shares the axes itself. To share a y
+axis between charts placed elsewhere on a page, give every chart the same
+`y-min` and `y-max`. `sharedExtent` (from `@cfasim-ui/charts`) finds them: pass it
 every array the charts plot on the y axis (series, area bounds, interval
 bounds) and it returns their `{ min, max }`, or `undefined` when there is
 no finite value yet (hence `sharedY?.min`). Pass `{ log: true }` for a log
