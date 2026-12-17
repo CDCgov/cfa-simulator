@@ -155,9 +155,8 @@ export {
   type ChartXInput,
 } from "./xAxis.js";
 export {
-  FACET_LEFT_PADDING,
+  FACET_BOTTOM_SLACK,
   shiftExtent,
-  useFacetPanel,
-  useFacetState,
+  useFacetMember,
   useFacetZoom,
 } from "./chartFacets.js";

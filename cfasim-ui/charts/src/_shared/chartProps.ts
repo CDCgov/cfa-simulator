@@ -206,8 +206,8 @@ export interface ChartBaseProps {
   xLabelAlign?: "left" | "center";
   debounce?: number;
   /**
-   * Show the chart menu. On by default, except on a `LineChart` in a
-   * `ChartFacets` whose menu covers every panel.
+   * Show the chart menu. On by default, except in a `ChartFacets`
+   * whose menu covers every panel.
    */
   menu?: boolean | string;
   /**

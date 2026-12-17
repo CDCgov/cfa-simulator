@@ -102,10 +102,10 @@ import {
   type CurvePoint,
   type LineCurve,
   useYTickLabels,
-  FACET_LEFT_PADDING,
+  CARTESIAN_LEFT_PADDING,
+  FACET_BOTTOM_SLACK,
   shiftExtent,
-  useFacetPanel,
-  useFacetState,
+  useFacetMember,
   useFacetZoom,
 } from "../_shared/index.js";
 
@@ -472,17 +472,11 @@ const {
   chartYTickLabelPosition,
 } = useChartCommon(props);
 
-/** Set when the chart is a panel of a `ChartFacets`. */
-const facetPanel = useFacetPanel();
-const facetGroup = facetPanel?.group;
-/** In its place among the other panels, not expanded or exported alone. */
-const isFacet = computed(
-  () => !!facetPanel && !isFullscreen.value && !partVisibility.exporting.value,
+const facet = useFacetMember(
+  () => isFullscreen.value || partVisibility.exporting.value,
 );
+const { group: facetGroup, isFacet, showsYAxis } = facet;
 const menuShown = computed(() => props.menu ?? !facetGroup?.hasMenu.value);
-const showsYAxis = computed(() => !isFacet.value || facetPanel!.showsYAxis());
-/** Whether the facets share one legend, and the state behind it. */
-const sharesLegend = () => !!facetGroup?.sharesLegend.value;
 const shownYLabel = computed(() =>
   showsYAxis.value ? props.yLabel : undefined,
 );
@@ -701,7 +695,7 @@ const {
 } = useLegendToggle({
   hidden: () => props.hiddenSeries,
   legendShown: () => legendShown.value,
-  state: useFacetState<string[]>(facetGroup?.hiddenLabels, sharesLegend, []),
+  state: facet.hiddenLabels,
   onUpdate: (hidden) => emit("update:hiddenSeries", hidden),
 });
 
@@ -716,11 +710,7 @@ const {
   toggle: () => props.legendToggle,
   isHidden,
   seriesLabel: (i) => allSeries.value[i]?.legend,
-  state: useFacetState<string | null>(
-    facetGroup?.highlightedLabel,
-    sharesLegend,
-    null,
-  ),
+  state: facet.highlightedLabel,
   onChange: (label) => emit("legendHover", label),
 });
 
@@ -889,12 +879,11 @@ const seriesIntervalList = computed<ChartInterval[]>(() => {
 
 /** Brushed x-window in internal x units; null shows the full extent. */
 const zoomX = useFacetZoom(
-  facetGroup?.zoomX,
-  () => facetGroup!.sharesX.value,
+  () => facet.zoomWindow("x"),
   () => xDisplayOffset.value,
 );
 /** Brushed y-window from a box zoom; null rescales y to the visible data. */
-const zoomY = useFacetZoom(facetGroup?.zoomY, () => facetGroup!.sharesY.value);
+const zoomY = useFacetZoom(() => facet.zoomWindow("y"));
 
 /** Visible x-range: the zoom window clamped to the data, else the full extent. */
 const xDomain = computed(() => {
@@ -1706,11 +1695,8 @@ const allLegendItems = computed<InlineLegendItem[]>(() => {
   return items;
 });
 
-/** The items this chart draws, less those the facets' legend shows. */
 const inlineLegendItems = computed(() =>
-  isFacet.value && sharesLegend()
-    ? allLegendItems.value.filter((item) => !isFacetLegendItem(item))
-    : allLegendItems.value,
+  facet.legendItems(allLegendItems.value),
 );
 
 const inlineLegendLabels = computed(() =>
@@ -2415,12 +2401,8 @@ const {
   },
   prepareExport: partVisibility.showForExport,
   chartPadding: () => plotPadding.value,
-  leftPadding: () => {
-    if (!isFacet.value) return yTickLabels.leftPadding.value;
-    return showsYAxis.value ? facetGroup!.yAxisWidth.value : FACET_LEFT_PADDING;
-  },
-  minVerticalPadding: () =>
-    isFacet.value ? facetGroup!.verticalPadding.value : undefined,
+  leftPadding: () => facet.leftPadding(() => yTickLabels.leftPadding.value),
+  minVerticalPadding: facet.minVerticalPadding,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
   legendLayout: () => props.legendLayout,
@@ -2444,6 +2426,8 @@ facetGroup?.register({
   yAxisWidth: () => yTickLabels.leftPadding.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
   headerLeft: () => headerLeftX.value,
+  headerLeftLimit: () => CARTESIAN_LEFT_PADDING.withYLabel,
+  yCategories: () => null,
   bottomSlack: () => {
     const isFilled =
       props.xLabel ||
@@ -2496,8 +2480,6 @@ const legendToggleItems = computed(() =>
 );
 
 const MARKER_LABEL_FONT_SIZE = 12;
-/** What the bottom padding leaves blank under x tick labels alone. */
-const FACET_BOTTOM_SLACK = 10;
 /** The menu trigger's corner of the chart: its 28px button and inset. */
 const MENU_CORNER = { width: 44, height: 40 };
 /** The zoom reset button, which sits beside the trigger. */

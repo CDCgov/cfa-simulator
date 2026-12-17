@@ -119,7 +119,7 @@ const SCENARIOS = [
     name: "charts: everything",
     pkg: "@cfasim-ui/charts",
     imports: "*",
-    limit: 126 * KB,
+    limit: 130 * KB,
     lazyChunks: 0,
   },
 ];

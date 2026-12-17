@@ -5,9 +5,10 @@ import type { DotShape } from "./lineMark.js";
 export interface InlineLegendItem {
   label: string;
   color: string;
-  type: "series" | "area" | "section" | "scale";
+  type: "series" | "bar" | "area" | "section" | "scale";
   /** Resolved `stroke-dasharray` of the legend's line sample. */
   dash?: string;
+  /** A bar's swatch is outlined only when this is set, for a box. */
   fillOpacity?: number;
   /** Series only: false for a dots-only series. */
   line?: boolean;
