@@ -6,6 +6,7 @@
 
 import type { BoxStats, NumberFormat } from "@cfasim-ui/shared";
 import type { ChartAnnotation } from "./annotations.js";
+import type { ChartControlsPosition } from "./chartControls.js";
 import type { LineCurve } from "./curve.js";
 import type { DashPattern, DotShape } from "./lineMark.js";
 import type { GridStyle } from "./grid.js";
@@ -166,6 +167,12 @@ export interface ChartBaseProps {
   showNote?: ChartPartVisibility;
   /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
   showLegend?: ChartPartVisibility;
+  /**
+   * Side of the `controls` slot. `"right"` (default) is the end of the
+   * title's line, or a row under the title and subtitle when that line has
+   * no room. `"left"` is always that row, in line with the title.
+   */
+  controlsPosition?: ChartControlsPosition;
   /**
    * ARIA role for the chart's `<svg>`. Defaults to `"img"` when an accessible
    * name is present (from `ariaLabel` or `title`), so screen readers announce

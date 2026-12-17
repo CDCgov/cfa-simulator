@@ -237,6 +237,39 @@ test('a title, subtitle, legend and note set to "expanded" show only in the expa
   await expect(header).toHaveCount(0);
 });
 
+test("controls move from the title's line to a row over the map, and stay out of its image", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/charts/choropleth-map#controls");
+  const map = await mapAt(page, "map-controls");
+  await expect(map.locator("path.state-path").first()).toBeVisible();
+  const layout = () =>
+    map.evaluate((element) => {
+      const box = (selector: string) =>
+        element.querySelector(selector)!.getBoundingClientRect();
+      const header = box(".choropleth-header");
+      const controls = box(".choropleth-controls-content");
+      const mapBox = box(":scope > svg");
+      return {
+        underHeader: controls.top - header.bottom,
+        overMap: mapBox.top - controls.bottom,
+        imageHeight: header.height + mapBox.height,
+      };
+    });
+  expect((await layout()).underHeader).toBeLessThan(0);
+
+  await map.evaluate((element) => (element.style.width = "320px"));
+  await expect
+    .poll(async () => (await layout()).underHeader)
+    .toBeGreaterThanOrEqual(0);
+  const { overMap, imageHeight } = await layout();
+  expect(overMap).toBeGreaterThanOrEqual(0);
+  const height = /^<svg[^>]* height="([\d.]+)"/m.exec(
+    await savedSvg(page, map),
+  )![1];
+  expect(Number(height)).toBeCloseTo(imageHeight, 0);
+});
+
 test("an expanded map is a modal dialog with its tooltip inside", async ({
   page,
 }) => {

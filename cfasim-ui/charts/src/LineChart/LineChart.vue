@@ -3,11 +3,7 @@ import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
 import ChartControls from "../_shared/ChartControls.vue";
-import {
-  menuStyle,
-  useChartControls,
-  type ChartControlsPosition,
-} from "../_shared/chartControls.js";
+import { menuStyle, useChartControls } from "../_shared/chartControls.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
@@ -451,12 +447,6 @@ export interface LineChartProps extends ChartCommonProps {
    * through the data with the arrow keys. Default: `"Data points"`.
    */
   tooltipKeyboardLabel?: string;
-  /**
-   * Side of the `controls` slot. `"right"` (default) is the end of the
-   * title's line, or a row under the title and subtitle when that line has
-   * no room. `"left"` is always that row, in line with the title.
-   */
-  controlsPosition?: ChartControlsPosition;
 }
 
 const props = withDefaults(defineProps<LineChartProps>(), {

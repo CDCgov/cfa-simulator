@@ -398,15 +398,14 @@ does the same for the row buttons, for example to say what clicking does:
 ### Scores table
 
 A model-evaluation table: column labels on top, values on the cells, keyboard
-access, and page-driven sorting (reorder `rows` and `data` together).
+access, and page-driven sorting (reorder `rows` and `data` together). The
+`controls` slot puts the sort in the chart's header, as on
+[`LineChart`](./line-chart#controls).
 
 <ComponentDemo>
-  <div class="heatmap-controls">
-    <SelectBox v-model="sortBy" label="Sort locations by" :options="sortOptions" />
-    <span v-if="picked">Clicked: {{ picked }}</span>
-  </div>
   <Heatmap
     data-testid="scores-heatmap"
+    title="Scores by location"
     :rows="scoreRows"
     :columns="models"
     :data="scoreData"
@@ -422,7 +421,17 @@ access, and page-driven sorting (reorder `rows` and `data` together).
     interactive
     @cell-click="onCell"
     @row-click="onRow"
-  />
+  >
+    <template #controls>
+      <SelectBox
+        v-model="sortBy"
+        compact
+        aria-label="Sort locations by"
+        :options="sortOptions"
+      />
+    </template>
+  </Heatmap>
+  <p v-if="picked">Clicked: {{ picked }}</p>
 
 <template #code>
 
@@ -449,6 +458,7 @@ const data = computed(() => order.value.map((i) => wis[i]));
 
 <template>
   <Heatmap
+    title="Scores by location"
     :rows="rows"
     :columns="models"
     :data="data"
@@ -464,7 +474,16 @@ const data = computed(() => order.value.map((i) => wis[i]));
     interactive
     @cell-click="(cell) => openDetail(cell.row, cell.column)"
     @row-click="(row) => openDetail(row.label)"
-  />
+  >
+    <template #controls>
+      <SelectBox
+        v-model="sortBy"
+        compact
+        aria-label="Sort locations by"
+        :options="sortOptions"
+      />
+    </template>
+  </Heatmap>
 </template>
 ```
 
@@ -472,15 +491,3 @@ const data = computed(() => order.value.map((i) => wis[i]));
 </ComponentDemo>
 
 <!-- @include: ./_api/heatmap.md -->
-
-<style>
-.heatmap-controls {
-  display: flex;
-  align-items: flex-end;
-  gap: 1em;
-}
-
-.demo-preview:has(.heatmap-controls) {
-  row-gap: 0.25em;
-}
-</style>

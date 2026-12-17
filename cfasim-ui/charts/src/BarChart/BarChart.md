@@ -24,7 +24,10 @@ keywords:
 ---
 
 <script setup>
+import { ref } from "vue";
 import { binValues, boxStats } from "@cfasim-ui/charts";
+
+const controlsLayout = ref("grouped");
 
 // Peak daily admissions from 30 runs of each scenario, for the box plot demo.
 const peakRuns = {
@@ -1374,6 +1377,66 @@ anchor. `lineColor`, `lineWidth`, and `lineDash` style the line.
 </ComponentDemo>
 
 ## Interaction
+
+### Controls
+
+The `controls` slot puts a switch or a select in the chart's header, as on
+[`LineChart`](./line-chart#controls).
+
+<ComponentDemo>
+  <BarChart
+    :series="[
+      { data: [12, 19, 7, 24], legend: '2024', color: '#0057b7' },
+      { data: [15, 22, 9, 20], legend: '2025', color: '#fb7e38' },
+    ]"
+    :categories="['North', 'South', 'East', 'West']"
+    title="Cases by region"
+    :layout="controlsLayout"
+    :height="220"
+    data-testid="bar-controls"
+  >
+    <template #controls>
+      <ToggleGroup
+        v-model="controlsLayout"
+        compact
+        required
+        variant="neutral"
+        aria-label="Layout"
+        :options="[
+          { value: 'grouped', label: 'Grouped' },
+          { value: 'stacked', label: 'Stacked' },
+        ]"
+      />
+    </template>
+  </BarChart>
+
+<template #code>
+
+```vue
+<BarChart
+  :series="series"
+  :categories="['North', 'South', 'East', 'West']"
+  title="Cases by region"
+  :layout="layout"
+>
+  <template #controls>
+    <ToggleGroup
+      v-model="layout"
+      compact
+      required
+      variant="neutral"
+      aria-label="Layout"
+      :options="[
+        { value: 'grouped', label: 'Grouped' },
+        { value: 'stacked', label: 'Stacked' },
+      ]"
+    />
+  </template>
+</BarChart>
+```
+
+  </template>
+</ComponentDemo>
 
 ### Tooltip
 

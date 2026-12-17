@@ -25,6 +25,15 @@ export const MENU_CORNER_WIDTH = 44;
 /** Width of the toolbar over an expanded chart that has no padding (touch). */
 const TOUCH_TOOLBAR_WIDTH = 96;
 
+/** Width the menu takes from a chart's top right corner. */
+export function menuCornerWidth(
+  hasMenu: boolean,
+  isFullscreen: boolean,
+): number {
+  if (isFullscreen) return isTouchDevice() ? TOUCH_TOOLBAR_WIDTH : 0;
+  return hasMenu ? MENU_CORNER_WIDTH : 0;
+}
+
 /** Backs a chart's `controls` slot: its measured size, and where it goes. */
 export function useChartControls(options: {
   position: () => ChartControlsPosition | undefined;
@@ -40,19 +49,12 @@ export function useChartControls(options: {
     useSlots().controls ? ESTIMATED_SIZE : null,
   );
 
-  function menuWidth(): number {
-    if (options.isFullscreen()) {
-      return isTouchDevice() ? TOUCH_TOOLBAR_WIDTH : 0;
-    }
-    return options.hasMenu() ? MENU_CORNER_WIDTH : 0;
-  }
-
   const controls = computed(() => {
     if (!size.value?.height || options.exporting()) return null;
     return {
       ...size.value,
       position: options.position() ?? "right",
-      menuWidth: menuWidth(),
+      menuWidth: menuCornerWidth(options.hasMenu(), options.isFullscreen()),
     };
   });
   return { size, controls };
@@ -63,7 +65,7 @@ const MENU_HALF_HEIGHT = 14;
 
 /** Centers the menu's trigger on controls beside it. */
 export function menuStyle(
-  placed: PlacedControls | null,
+  placed: Pick<PlacedControls, "menuCenter"> | null,
   isFullscreen: boolean,
 ): { top: string } | undefined {
   if (isFullscreen || placed?.menuCenter === undefined) return undefined;

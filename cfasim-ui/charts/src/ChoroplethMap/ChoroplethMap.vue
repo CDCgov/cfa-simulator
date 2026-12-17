@@ -109,6 +109,11 @@ import {
   type ChartAnnotation,
   type MapAnnotation,
 } from "../_shared/index.js";
+import {
+  menuStyle,
+  type ChartControlsPosition,
+} from "../_shared/chartControls.js";
+import ChoroplethControls from "./ChoroplethControls.vue";
 import { placeTooltip } from "../tooltip-position.js";
 import ChoroplethTooltip, {
   type ChoroplethTooltipData,
@@ -430,6 +435,12 @@ const props = withDefaults(
     showNote?: ChartPartVisibility;
     /** When the legend is drawn, as `showTitle`. Defaults to `"always"`. */
     showLegend?: ChartPartVisibility;
+    /**
+     * Side of the `controls` slot. `"right"` (default) is the end of the
+     * title's line, or a row over the map when that line has no room.
+     * `"left"` is always that row.
+     */
+    controlsPosition?: ChartControlsPosition;
     /**
      * ARIA role for the map's root element. Defaults to `"figure"` when an
      * accessible name is present (from `ariaLabel` or `title`), so screen
@@ -847,6 +858,11 @@ export interface PointPayload {
 }
 
 defineSlots<{
+  /**
+   * Controls for the map, such as a switch or a select, in its header.
+   * They stay with the map when it expands, and out of its images.
+   */
+  controls?(): unknown;
   tooltip?(props: TooltipPayload): unknown;
   /** Tooltip content for a point; defaults to its name, value and category. */
   "point-tooltip"?(props: PointPayload): unknown;
@@ -863,6 +879,9 @@ const narrowPointSlotProps = (raw: { point?: unknown }): PointPayload =>
   raw.point as PointPayload;
 
 const containerRef = ref<HTMLElement | null>(null);
+const headerRef = ref<HTMLElement | null>(null);
+/** Center of the controls beside the menu, for its trigger to line up with. */
+const menuCenter = ref<number>();
 
 // ─── Map theme ────────────────────────────────────────────────────────────
 // All paint styling resolves through a hidden probe in the wrapper (see
@@ -6084,7 +6103,7 @@ function composeExport(clone: SVGSVGElement, live: SVGSVGElement) {
   renameHatchPatterns(clone);
   composeMapExport(clone, live, {
     overlay: cityOverlayRef.value,
-    header: part(".choropleth-header"),
+    header: headerRef.value,
     footer: part(".choropleth-note"),
     gradientStops: stops,
   });
@@ -6374,6 +6393,7 @@ watch(
         :items="menu ? menuItems : []"
         :is-fullscreen="fullscreen.isFullscreen.value"
         :status="menuAnnouncement"
+        :style="menuStyle({ menuCenter }, fullscreen.isFullscreen.value)"
         @close="fullscreen.exit"
       >
         <template #toolbar>
@@ -6393,6 +6413,7 @@ watch(
     -->
       <div
         v-if="shownTitle || shownSubtitle || legendVisible"
+        ref="headerRef"
         class="choropleth-header"
       >
         <div
@@ -6510,6 +6531,20 @@ watch(
           </span>
         </div>
       </div>
+      <ChoroplethControls
+        v-if="$slots.controls"
+        :position="controlsPosition"
+        :header="headerRef"
+        :title-line-height="
+          chartDefaults.titleStyle.value?.lineHeight ?? TITLE_LINE_HEIGHT
+        "
+        :has-menu="!!menu && menuItems.length > 0"
+        :has-zoom-controls="showZoomControls"
+        :is-fullscreen="fullscreen.isFullscreen.value"
+        @menu-center="menuCenter = $event"
+      >
+        <slot name="controls" />
+      </ChoroplethControls>
       <div v-if="showZoomHint" class="choropleth-zoom-hint">
         {{ zoomHintText }}
       </div>

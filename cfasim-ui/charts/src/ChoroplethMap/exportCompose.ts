@@ -273,9 +273,11 @@ export function composeMapExport(
   const mapBox = live.getBoundingClientRect();
   const headerBox = header?.getBoundingClientRect();
   const footerBox = footer?.getBoundingClientRect();
-  // The header sits above the map and the footer below it; whatever is
-  // between them and the map comes along.
-  const headerHeight = headerBox ? Math.max(0, mapBox.top - headerBox.top) : 0;
+  // The header sits above the map and the footer below it. Controls between
+  // the header and the map stay out, with the room they take.
+  const headerHeight = headerBox
+    ? Math.min(headerBox.height, Math.max(0, mapBox.top - headerBox.top))
+    : 0;
   const footerHeight = footerBox
     ? Math.max(0, footerBox.bottom - mapBox.bottom)
     : 0;
@@ -298,7 +300,10 @@ export function composeMapExport(
   if (hasOverlay) map.appendChild(cloneOverlay(overlay));
   clone.appendChild(map);
 
-  if (header) clone.appendChild(drawHeader(header, origin, gradientStops));
+  if (header && headerBox) {
+    const headerOrigin = { left: origin.left, top: headerBox.top };
+    clone.appendChild(drawHeader(header, headerOrigin, gradientStops));
+  }
   if (footer) {
     const group = svgEl("g", {});
     drawText(group, footer, origin);

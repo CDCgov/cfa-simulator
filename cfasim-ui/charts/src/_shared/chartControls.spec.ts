@@ -28,6 +28,26 @@ test("controls share the title's line until it is too narrow, then take a row", 
   expect((await measure()).overPlot).toBeGreaterThan(-8);
 });
 
+test("bar charts and heatmaps keep room for controls too", async ({ page }) => {
+  for (const { path, testId, next } of [
+    { path: "bar-chart", testId: "bar-controls", next: "text=2024" },
+    { path: "heatmap", testId: "scores-heatmap", next: ".heatmap-cell-button" },
+  ]) {
+    await page.goto(`./cfasim-ui/charts/${path}`);
+    const chart = page.getByTestId(testId);
+    await scrollIntoSettledView(chart);
+    const controls = (await chart
+      .locator(".chart-controls-content")
+      .boundingBox())!;
+    const title = (await chart.getByTestId("chart-title").boundingBox())!;
+    const below = (await chart.locator(next).first().boundingBox())!;
+    const center = (box: { y: number; height: number }) =>
+      box.y + box.height / 2;
+    expect(Math.abs(center(controls) - center(title))).toBeLessThan(4);
+    expect(below.y).toBeGreaterThanOrEqual(controls.y + controls.height);
+  }
+});
+
 test("a select in an expanded chart opens over it, and takes the first Escape", async ({
   page,
 }) => {

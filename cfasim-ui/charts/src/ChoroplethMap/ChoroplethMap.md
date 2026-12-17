@@ -241,6 +241,12 @@ const clinicSiteTheme = {
   pointStroke: "light-dark(#fff, #1a1a1a)",
 };
 
+const controlsMeasure = ref("cases");
+const controlsData = computed(() =>
+  controlsMeasure.value === "cases"
+    ? stateLabelData.value
+    : stateLabelData.value.map(({ id, value }) => ({ id, value: 100 - value })),
+);
 const focusedCounty = ref(null);
 const parentFocus = computed(() => {
   const fips = focusedCounty.value;
@@ -760,6 +766,58 @@ stylesheet can theme every map on a page. JS `theme` values win:
 | `pointStrokeWidth`   | `1`                                                   | Ring width in CSS px                                                                 |
 
 ## Interaction
+
+### Controls
+
+The `controls` slot puts a switch or a select in the map's header, at the right
+of the title's line, or in a row over the map when that line has no room.
+`controls-position="left"` is always that row.
+
+<ComponentDemo lazy :ready="geoReady">
+  <ChoroplethMap
+    :topology="statesTopo"
+    :data="controlsData"
+    title="Weekly rate by state"
+    :height="400"
+    data-testid="map-controls"
+  >
+    <template #controls>
+      <SelectBox
+        v-model="controlsMeasure"
+        compact
+        aria-label="Measure"
+        :options="[
+          { value: 'cases', label: 'Cases' },
+          { value: 'vaccinations', label: 'Vaccinations' },
+        ]"
+      />
+    </template>
+  </ChoroplethMap>
+
+<template #code>
+
+```vue
+<ChoroplethMap
+  :topology="statesTopo"
+  :data="rates[measure]"
+  title="Weekly rate by state"
+>
+  <template #controls>
+    <SelectBox
+      v-model="measure"
+      compact
+      aria-label="Measure"
+      :options="[
+        { value: 'cases', label: 'Cases' },
+        { value: 'vaccinations', label: 'Vaccinations' },
+      ]"
+    />
+  </template>
+</ChoroplethMap>
+```
+
+  </template>
+</ComponentDemo>
 
 ### Pan and zoom (`zoom`)
 

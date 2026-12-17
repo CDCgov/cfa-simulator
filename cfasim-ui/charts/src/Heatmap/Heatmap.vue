@@ -2,6 +2,8 @@
 import { computed, getCurrentInstance, nextTick, ref, useId, watch } from "vue";
 import { formatNumber, type NumberFormat } from "@cfasim-ui/shared";
 import ChartMenu from "../ChartMenu/ChartMenu.vue";
+import ChartControls from "../_shared/ChartControls.vue";
+import { menuStyle, useChartControls } from "../_shared/chartControls.js";
 import ChartFullscreenHost from "../_shared/ChartFullscreenHost.vue";
 import { useChartPartVisibility } from "../_shared/useChartPartVisibility.js";
 import ChartSizeControls from "../ChartMenu/ChartSizeControls.vue";
@@ -232,6 +234,11 @@ const emit = defineEmits<{
 export type HeatmapTooltipProps = ChartTooltipBaseProps & HeatmapCell;
 
 defineSlots<{
+  /**
+   * Controls for the chart, such as a switch or a select, in its header.
+   * They stay with the chart when it expands, and out of its images.
+   */
+  controls?(): unknown;
   tooltip?(props: HeatmapTooltipProps): unknown;
 }>();
 
@@ -516,7 +523,9 @@ const effectiveChartPadding = computed<ChartPadding>(() => {
 // --- Foundation ------------------------------------------------------------
 
 // `showTitle` and `showLegend` can keep either off the chart on the page.
-const partVisibility = useChartPartVisibility();
+const partVisibility = useChartPartVisibility({
+  redrawsForExport: () => controlsSize.value !== null,
+});
 const titleShown = partVisibility.shown(() => props.showTitle);
 const legendShown = partVisibility.shown(() => props.showLegend);
 const shownTitle = computed(() => (titleShown.value ? props.title : undefined));
@@ -543,6 +552,7 @@ const {
   padding,
   legendY,
   footerHeight,
+  header,
   subtitleLines,
   noteLines,
   inlineLegendLayout,
@@ -555,6 +565,7 @@ const {
   tooltipPos,
   tooltipHandlers,
   menuItems,
+  hasMenuItems,
   menuAnnouncement,
   downloadLinkText,
   csvHref,
@@ -578,6 +589,7 @@ const {
   note: () => shownNote.value,
   noteStyle: () => chartNoteStyle.value,
   fontFamily: () => chartFontFamily.value,
+  controls: () => controls.value,
   xLabel: () => props.xLabel,
   yLabel: () => props.yLabel,
   debounce: () => props.debounce,
@@ -606,6 +618,13 @@ const {
   getCsv: toCsv,
   pointerToIndex,
   onHover: (payload) => emit("hover", payload),
+});
+
+const { size: controlsSize, controls } = useChartControls({
+  position: () => props.controlsPosition,
+  hasMenu: () => !!props.menu && hasMenuItems.value,
+  isFullscreen: () => isFullscreen.value,
+  exporting: () => partVisibility.exporting.value,
 });
 
 /**
@@ -1200,6 +1219,7 @@ function toCsv(): string {
         :items="menu ? menuItems : []"
         :is-fullscreen="isFullscreen"
         :status="menuAnnouncement"
+        :style="menuStyle(header.placed, isFullscreen)"
         @close="exitFullscreen"
       >
         <template #toolbar>
@@ -1220,6 +1240,16 @@ function toCsv(): string {
         coordinates, whatever padding or centering surrounds the chart.
       -->
       <div class="heatmap-frame">
+        <ChartControls
+          v-if="$slots.controls"
+          :placed="header.placed"
+          :position="controlsPosition"
+          :left="textBounds.left"
+          :right="textBounds.right"
+          @resize="controlsSize = $event"
+        >
+          <slot name="controls" />
+        </ChartControls>
         <div
           ref="scrollerRef"
           class="heatmap-plot"
@@ -1296,6 +1326,7 @@ function toCsv(): string {
               :note-style="chartNoteStyle"
               :note-id="noteId"
               :bounds="textBounds"
+              :top="header.textTop"
               :height="height"
             />
             <ChartColorScaleLegend
