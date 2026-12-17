@@ -100,9 +100,6 @@ const coverage = [
   gap: 0.5em;
   margin-bottom: 0.5em;
 }
-.facets-demo-view {
-  --input-height: 1.75rem;
-}
 </style>
 
 # ChartFacets
@@ -287,7 +284,7 @@ the same ranges too, so a line keeps its values when the view changes.
       <strong>Weekly cases by region</strong>
       <ToggleGroup
         v-model="view"
-        class="facets-demo-view"
+        compact
         label="View"
         hide-label
         required
@@ -343,7 +340,7 @@ const viewOptions = [
     <strong>Weekly cases by region</strong>
     <ToggleGroup
       v-model="view"
-      class="view"
+      compact
       label="View"
       hide-label
       required
@@ -387,11 +384,6 @@ const viewOptions = [
   justify-content: space-between;
   gap: 0.5em;
   margin-bottom: 0.5em;
-}
-
-/* A smaller ToggleGroup. */
-.view {
-  --input-height: 1.75rem;
 }
 </style>
 ```

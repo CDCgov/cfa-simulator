@@ -22,3 +22,32 @@ test("keyboard focus shows on a pressed primary item with borders", async ({
   expect(colors.outlineWidth).toBe("2px");
   expect(colors.outline).not.toBe(colors.fill);
 });
+
+test("compact controls share one height and center line in a row", async ({
+  page,
+}) => {
+  await page.goto("./cfasim-ui/components/toggle-group");
+  const row = page.getByTestId("compact-row");
+  const boxes = await row.evaluate((element) =>
+    Array.from(element.children, (child) => {
+      const { top, height } = child.getBoundingClientRect();
+      return { top, height };
+    }),
+  );
+  expect(boxes).toHaveLength(3);
+  for (const box of boxes) {
+    expect(box.height).toBe(28);
+    expect(box.top).toBe(boxes[0].top);
+  }
+  const textCenters = await row
+    .locator("label, button[aria-pressed], button[role=radio]")
+    .evaluateAll((elements) =>
+      elements.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { top, height } = range.getBoundingClientRect();
+        return top + height / 2;
+      }),
+    );
+  expect(Math.max(...textCenters) - Math.min(...textCenters)).toBeLessThan(1);
+});

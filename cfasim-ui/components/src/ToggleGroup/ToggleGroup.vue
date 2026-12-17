@@ -4,6 +4,7 @@ import type { AcceptableValue } from "reka-ui";
 import { computed } from "vue";
 import FieldLabel from "../_internal/FieldLabel.vue";
 import { useField, type FieldProps } from "../_internal/field";
+import "../_internal/compact.css";
 
 export interface ToggleGroupOption {
   value: string;
@@ -31,6 +32,8 @@ interface Props extends FieldProps {
    * unpressed items are only their labels.
    */
   borders?: boolean;
+  /** A smaller control with text one size down, for a toolbar or chart header. */
+  compact?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -56,7 +59,7 @@ function onUpdate(value: AcceptableValue | AcceptableValue[]) {
 </script>
 
 <template>
-  <div class="toggle-group-field">
+  <div :class="['toggle-group-field', { 'cfasim-compact': compact }]">
     <FieldLabel
       class="toggle-group-label"
       :label="label"
@@ -146,6 +149,17 @@ function onUpdate(value: AcceptableValue | AcceptableValue[]) {
   transition:
     background var(--transition-fast),
     color var(--transition-fast);
+}
+
+/* The group's border counts toward the compact height. */
+.cfasim-compact .toggle-group-item {
+  min-height: calc(var(--compact-height) - 2px);
+  padding: 0 0.75em;
+}
+
+.cfasim-compact .toggle-group-label,
+.cfasim-compact .toggle-group-item {
+  font-size: var(--compact-font-size);
 }
 
 .toggle-group-item:hover:not([data-disabled]) {

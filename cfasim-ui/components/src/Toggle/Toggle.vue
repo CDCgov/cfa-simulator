@@ -2,6 +2,7 @@
 import { useId } from "vue";
 import { SwitchRoot, SwitchThumb } from "reka-ui";
 import Hint from "../Hint/Hint.vue";
+import "../_internal/compact.css";
 
 const model = defineModel<boolean>();
 
@@ -9,13 +10,15 @@ const props = defineProps<{
   label: string;
   hint?: string;
   disabled?: boolean;
+  /** A smaller control with text one size down, for a toolbar or chart header. */
+  compact?: boolean;
 }>();
 
 const id = useId();
 </script>
 
 <template>
-  <div class="toggle">
+  <div :class="['toggle', { 'cfasim-compact': compact }]">
     <label :for="id">{{ label }}</label>
     <Hint v-if="props.hint" :text="props.hint" />
     <SwitchRoot :id="id" v-model="model" :disabled="disabled" class="switch">
@@ -29,6 +32,12 @@ const id = useId();
   display: flex;
   align-items: center;
   gap: 0.5em;
+}
+
+/* The switch is sized in em, so it shrinks with the text. */
+.cfasim-compact {
+  min-height: var(--compact-height);
+  font-size: var(--compact-font-size);
 }
 
 .toggle label {

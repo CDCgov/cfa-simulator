@@ -33,6 +33,9 @@ const days = ref(['mon', 'wed'])
 const variantValue = ref('weekly')
 const bordersValue = ref('weekly')
 const view = ref('chart')
+const compactView = ref('facets')
+const showPoints = ref(true)
+const logScale = ref(false)
 </script>
 
 <ComponentDemo>
@@ -276,6 +279,50 @@ the lighter, outlined item for `neutral`.
   aria-label="Bordered neutral"
   :options="options"
 />
+```
+
+  </template>
+</ComponentDemo>
+
+### Compact
+
+`compact` makes a smaller group, for a chart header or a toolbar.
+[`Checkbox`](./checkbox) and [`Toggle`](./toggle) take it too, at the same
+height and text size, so the three line up in a row.
+
+<ComponentDemo>
+  <div data-testid="compact-row" style="display: flex; flex-wrap: wrap; align-items: center; gap: 1rem">
+    <ToggleGroup
+      v-model="compactView"
+      compact
+      required
+      variant="neutral"
+      aria-label="Compact view"
+      :options="[
+        { value: 'facets', label: 'Facets' },
+        { value: 'overlay', label: 'Overlay' },
+      ]"
+    />
+    <Checkbox v-model="showPoints" compact label="Show points" />
+    <Toggle v-model="logScale" compact label="Log scale" />
+  </div>
+
+<template #code>
+
+```vue
+<ToggleGroup
+  v-model="view"
+  compact
+  required
+  variant="neutral"
+  aria-label="View"
+  :options="[
+    { value: 'facets', label: 'Facets' },
+    { value: 'overlay', label: 'Overlay' },
+  ]"
+/>
+<Checkbox v-model="showPoints" compact label="Show points" />
+<Toggle v-model="logScale" compact label="Log scale" />
 ```
 
   </template>
