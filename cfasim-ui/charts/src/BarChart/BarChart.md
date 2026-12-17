@@ -858,6 +858,42 @@ on both charts; see
   </template>
 </ComponentDemo>
 
+### Tick labels above the grid lines
+
+`y-tick-label-position="above"` sets each value tick label on its grid line
+instead of beside the axis, and drops the axis line. The labels take only
+their own width from the plot, which suits small charts. It applies to
+vertical bars; on horizontal ones the y axis has the categories. To use it on
+every bar and line chart, set `yTickLabelPosition` in
+[`provideChartDefaults`](./line-chart#defaults-for-every-chart).
+
+<ComponentDemo>
+  <BarChart
+    title="Daily cases"
+    :data="[120, 340, 810, 1450, 1890, 1620, 1040]"
+    :categories="['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']"
+    y-tick-label-position="above"
+    :value-max="2000"
+    :height="200"
+    data-testid="bar-labels-above"
+  />
+
+<template #code>
+
+```vue
+<BarChart
+  title="Daily cases"
+  :data="cases"
+  :categories="days"
+  y-tick-label-position="above"
+  :value-max="2000"
+  :height="200"
+/>
+```
+
+  </template>
+</ComponentDemo>
+
 ### Value labels on bars
 
 Set `bar-labels` to write values directly on the bars (pair with

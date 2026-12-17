@@ -99,7 +99,7 @@ import {
   reverseCurvePath,
   type CurvePoint,
   type LineCurve,
-  CARTESIAN_LEFT_PADDING,
+  useYTickLabels,
   FACET_LEFT_PADDING,
   shiftExtent,
   useFacetPanel,
@@ -422,13 +422,6 @@ export interface LineChartProps extends ChartCommonProps {
    * format string, or a function. See `formatNumber` in `@cfasim-ui/shared`.
    */
   yTickFormat?: NumberFormat;
-  /**
-   * Where the y tick labels sit: `"beside"` the axis (default), or
-   * `"above"` their grid lines, which then start at the chart's left edge
-   * in place of the axis line. `"above"` takes only the width of the labels
-   * from the plot, for small charts; pair it with `yGrid`.
-   */
-  yTickLabelPosition?: "beside" | "above";
   /**
    * @deprecated Use `xTickFormat` (e.g. `(_, i) => labels[i]`) together
    * with `xTicks` for explicit control. Still honored for tooltip x-labels
@@ -1779,47 +1772,21 @@ const yTickItems = computed(() => {
 
 const yLabelsAbove = computed(() => chartYTickLabelPosition.value === "above");
 
-/** Gap between a y tick label and the grid line under it. */
-const Y_LABEL_ABOVE_GAP = 4;
-/** Gap between the y tick labels above their lines and the plot. */
-const Y_LABEL_PLOT_GAP = 8;
-/** Width of a rotated `yLabel` left of those tick labels. */
-const Y_AXIS_LABEL_WIDTH = 22;
-
-/**
- * Width of the widest y tick label. Measured for an axis as tall as the
- * whole chart, whose ticks are at least as fine as the plot's: the plot's
- * height follows from its width, which this decides.
- */
-const yTickLabelWidth = computed(() => {
-  const { fontSize, fontWeight } = tickLabelResolved.value;
-  const font = `${fontWeight ?? 400} ${fontSize}px ${chartFontFamily.value}`;
-  let widest = 0;
-  for (const { label } of yTicksFor(height.value)) {
-    widest = Math.max(widest, textWidthOrEstimate(label, font, fontSize));
-  }
-  return Math.ceil(widest);
-});
-
-/** Left padding this chart takes with its y axis drawn. */
-const yAxisWidth = computed(() => {
-  if (yLabelsAbove.value) {
-    const labelWidth = props.yLabel ? Y_AXIS_LABEL_WIDTH : 0;
-    return labelWidth + yTickLabelWidth.value + Y_LABEL_PLOT_GAP;
-  }
-  return props.yLabel
-    ? CARTESIAN_LEFT_PADDING.withYLabel
-    : CARTESIAN_LEFT_PADDING.plain;
+const yTickLabels = useYTickLabels({
+  above: () => yLabelsAbove.value,
+  labels: () => yTicksFor(height.value).map((tick) => tick.label),
+  yLabel: () => props.yLabel,
+  style: () => tickLabelResolved.value,
+  fontFamily: () => chartFontFamily.value,
 });
 
 /**
  * Left edge of the horizontal lines and the text over the plot: the plot's,
  * or that of the y tick labels above their lines.
  */
-const headerLeftX = computed(() =>
-  yLabelsAbove.value && showsYAxis.value
-    ? padding.value.left - Y_LABEL_PLOT_GAP - yTickLabelWidth.value
-    : padding.value.left,
+const headerLeftX = computed(
+  () =>
+    padding.value.left - (showsYAxis.value ? yTickLabels.lineInset.value : 0),
 );
 
 /**
@@ -2365,10 +2332,7 @@ const plotPadding = computed<ChartPadding | undefined>(() => {
   const markerRoom = markersHaveLabels.value
     ? props.markerLabelGap + maxMarkerLabelHeight.value
     : 0;
-  const tickRoom = yLabelsAbove.value
-    ? tickLabelResolved.value.fontSize + 2
-    : 0;
-  const room = Math.max(markerRoom, tickRoom);
+  const room = Math.max(markerRoom, yTickLabels.topRoom.value);
   if (room === 0) return cp;
   const base =
     typeof cp === "number"
@@ -2447,7 +2411,7 @@ const {
   prepareExport: partVisibility.showForExport,
   chartPadding: () => plotPadding.value,
   leftPadding: () => {
-    if (!isFacet.value) return yAxisWidth.value;
+    if (!isFacet.value) return yTickLabels.leftPadding.value;
     return showsYAxis.value ? facetGroup!.yAxisWidth.value : FACET_LEFT_PADDING;
   },
   minVerticalPadding: () =>
@@ -2472,7 +2436,7 @@ facetGroup?.register({
   yExtent: () => ownYExtent.value,
   visibleYExtent: () => ownVisibleYExtent.value,
   hasDateX: () => resolvedXAxis.value.isDate,
-  yAxisWidth: () => yAxisWidth.value,
+  yAxisWidth: () => yTickLabels.leftPadding.value,
   verticalPadding: () => (isFullscreen.value ? null : verticalPadding.value),
 });
 
@@ -3343,10 +3307,7 @@ function onMarkerKeydown(index: number, e: KeyboardEvent) {
           v-for="(tick, i) in showsYAxis ? yTickItems : []"
           :key="'y' + i"
           data-testid="y-tick"
-          :x="yLabelsAbove ? headerLeftX : padding.left - 6"
-          :y="yLabelsAbove ? tick.y - Y_LABEL_ABOVE_GAP : tick.y"
-          :text-anchor="yLabelsAbove ? 'start' : 'end'"
-          :dominant-baseline="yLabelsAbove ? undefined : 'middle'"
+          v-bind="yTickLabels.labelAttrs(padding.left, tick.y)"
           :font-size="tickLabelResolved.fontSize"
           :fill="tickLabelResolved.fill"
           :font-weight="tickLabelResolved.fontWeight"

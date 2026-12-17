@@ -60,6 +60,7 @@ import {
   useChartFontFamily,
   resolvePadding,
   CARTESIAN_LEFT_PADDING,
+  useYTickLabels,
   type ChartData,
   type ChartXInput,
   type DateFormat,
@@ -506,6 +507,7 @@ const {
   noteId,
   describedBy,
   chartTooltipTrigger,
+  chartYTickLabelPosition,
 } = useChartCommon(props);
 
 const valueGridStyle = computed(() =>
@@ -1698,36 +1700,53 @@ const formatTooltipValue = makeTooltipValueFormatter(
   () => props.valueTickFormat,
 );
 
-const valueTickItems = computed(() => {
+/** Values and labels of the ticks a value axis this long gets. */
+function valueTicksFor(axisLength: number): { v: number; label: string }[] {
   const { min, max } = valueExtent.value;
+  let values = [min];
   let decimals = 0;
-  const fmt = (v: number) =>
-    props.valueTickFormat !== undefined
-      ? formatNumber(v, props.valueTickFormat)
-      : formatTick(v, decimals);
-  if (min === max) {
-    return [
-      {
-        value: fmt(min),
-        pos: snap(valuePixel(min)),
-      },
-    ];
+  if (min !== max) {
+    const targetTickPixels = isVertical.value ? 50 : 80;
+    values =
+      props.valueScaleType === "log"
+        ? computeLogTickValues({ min, max, ticks: props.valueTicks })
+        : computeTickValues({
+            min,
+            max,
+            ticks: props.valueTicks,
+            targetTickCount: axisLength / targetTickPixels,
+          });
+    decimals = tickDecimals(values);
   }
-  const targetTickPixels = isVertical.value ? 50 : 80;
-  const values =
-    props.valueScaleType === "log"
-      ? computeLogTickValues({ min, max, ticks: props.valueTicks })
-      : computeTickValues({
-          min,
-          max,
-          ticks: props.valueTicks,
-          targetTickCount: valueSize.value / targetTickPixels,
-        });
-  decimals = tickDecimals(values);
   return values.map((v) => ({
-    value: fmt(v),
-    pos: snap(valuePixel(v)),
+    v,
+    label:
+      props.valueTickFormat !== undefined
+        ? formatNumber(v, props.valueTickFormat)
+        : formatTick(v, decimals),
   }));
+}
+
+const valueTickItems = computed(() =>
+  valueTicksFor(valueSize.value).map(({ v, label }) => ({
+    value: label,
+    pos: snap(valuePixel(v)),
+  })),
+);
+
+const yLabelsAbove = computed(
+  () =>
+    chartYTickLabelPosition.value === "above" &&
+    isVertical.value &&
+    props.valueAxis,
+);
+
+const yTickLabels = useYTickLabels({
+  above: () => yLabelsAbove.value,
+  labels: () => valueTicksFor(height.value).map((tick) => tick.label),
+  yLabel: () => props.yLabel,
+  style: () => tickLabelResolved.value,
+  fontFamily: () => chartFontFamily.value,
 });
 
 interface CategoryTickItem {
@@ -2123,10 +2142,12 @@ const categoryLabelExtraLeft = computed(() => {
 /**
  * `chartPadding` plus the room the chart reserves itself: a top row for
  * the column headers when either is set, so they don't overlap the legend
- * or the plot, and left room for long category labels.
+ * or the plot, room for a y tick label above the top line, and left room for
+ * long category labels.
  */
 const effectiveChartPadding = computed<ChartPadding | undefined>(() => {
-  const extraTop = hasHeaders.value ? HEADER_ROW_HEIGHT : 0;
+  const extraTop =
+    (hasHeaders.value ? HEADER_ROW_HEIGHT : 0) + yTickLabels.topRoom.value;
   const extraLeft = categoryLabelExtraLeft.value;
   if (!extraTop && !extraLeft) return props.chartPadding;
   const base = resolvePadding(props.chartPadding);
@@ -2196,6 +2217,7 @@ const {
   },
   prepareExport: partVisibility.showForExport,
   chartPadding: () => effectiveChartPadding.value,
+  leftPadding: () => yTickLabels.leftPadding.value,
   inlineLegendLabels: () => inlineLegendLabels.value,
   legendPosition: () => props.legendPosition,
   legendLayout: () => props.legendLayout,
@@ -2220,12 +2242,12 @@ const {
  * Left x-anchor for the title and inline legend. When the category labels
  * are start-aligned (horizontal), the title/legend align to that same left
  * edge so the whole header column lines up; otherwise they sit at the
- * plot's left edge.
+ * plot's left edge, or that of y tick labels above their grid lines.
  */
 const headerLeftX = computed(() =>
   props.categoryAlign === "start" && !isVertical.value
     ? CATEGORY_LABEL_INSET
-    : padding.value.left,
+    : padding.value.left - yTickLabels.lineInset.value,
 );
 
 /** A continuous-axis position as tooltip text. */
@@ -2823,7 +2845,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         </g>
         <!-- axes (the value axis line is suppressed when valueAxis is false) -->
         <line
-          v-if="!isVertical || valueAxis"
+          v-if="!isVertical || (valueAxis && !yLabelsAbove)"
           :x1="snap(padding.left)"
           :y1="snap(padding.top)"
           :x2="snap(padding.left)"
@@ -2833,7 +2855,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
         />
         <line
           v-if="isVertical || valueAxis"
-          :x1="snap(padding.left)"
+          :x1="snap(padding.left - yTickLabels.lineInset.value)"
           :y1="snap(padding.top + innerH)"
           :x2="snap(padding.left + innerW)"
           :y2="snap(padding.top + innerH)"
@@ -2844,7 +2866,11 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
           v-if="valueGridStyle && valueAxis"
           :axis="isVertical ? 'y' : 'x'"
           :positions="valueTickItems.map((t) => t.pos)"
-          :start="isVertical ? padding.left : padding.top"
+          :start="
+            isVertical
+              ? padding.left - yTickLabels.lineInset.value
+              : padding.top
+          "
           :end="isVertical ? padding.left + innerW : padding.top + innerH"
           :grid-style="valueGridStyle"
         />
@@ -2865,10 +2891,7 @@ const columnHeaders = computed<ColumnHeader[]>(() => {
             v-for="(tick, i) in valueTickItems"
             :key="'vt' + i"
             data-testid="value-tick"
-            :x="padding.left - 6"
-            :y="tick.pos"
-            text-anchor="end"
-            dominant-baseline="middle"
+            v-bind="yTickLabels.labelAttrs(padding.left, tick.pos)"
             :font-size="tickLabelResolved.fontSize"
             :fill="tickLabelResolved.fill"
             :font-weight="tickLabelResolved.fontWeight"

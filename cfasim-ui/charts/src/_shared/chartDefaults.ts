@@ -9,7 +9,7 @@ import type { LabelStyle, TitleStyle } from "./chartProps.js";
 export interface ChartDefaults {
   /** Show the tooltip on hover or click without setting it per chart. */
   tooltipTrigger?: "hover" | "click";
-  /** Where `LineChart` puts its y tick labels. */
+  /** Where `LineChart` and `BarChart` put their y tick labels. */
   yTickLabelPosition?: "beside" | "above";
   titleStyle?: TitleStyle;
   subtitleStyle?: TitleStyle;
